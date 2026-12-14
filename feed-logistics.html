@@ -122,6 +122,7 @@
 
 /* ------------------------------------------------------------------ config */
 const API = 'https://doforms-backend.vercel.app/api';
+const FEED_BINS = 'https://br-lively-rice-bd1lc3jl-feedbins.compute.c-8.us-east-2.aws.neon.tech';  
 const SB_URL = 'https://ievchqnplgdcxigvsbpk.supabase.co/rest/v1';
 // Anon key: read-only by RLS on the foxpro_mirror schema (same key the existing report page uses).
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlldmNocW5wbGdkY3hpZ3ZzYnBrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODgyNzk2MDksImV4cCI6MjEwMzg1NTYwOX0.H1Oib2JJkNlLXcr1rp9l7aemqE53m1sm_2BSAAVXlr8';
@@ -209,9 +210,9 @@ function sb(path, profile) {
 async function loadAll() {
   const since = addDays(ctKey(Date.now()), -75);
   const tasks = {
-    binmaster: getJson(`${API}/binmaster-data`),
-    barntools: getJson(`${API}/barntools-data`),
-    ap: getJson(`${API}/ap-data`),
+    binmaster: getJson(`${FEED_BINS}/binmaster-data`),
+    barntools: getJson(`${FEED_BINS}/barntools-data`),
+    ap: getJson(`${FEED_BINS}/ap-data`),
     bins: sb('bins?select=f_bin_id,bin_name,location_i,bin_capaci,active&limit=1000'),
     locations: sb('locations?select=location_i,descriptio,active&limit=1000'),
     groups: sb('groups?select=group_id,aux_id,location_i,head_count,active&active=eq.true&limit=500'),
