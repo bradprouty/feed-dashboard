@@ -1,0 +1,1501 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Feed Bins</title>
+<style>
+  :root {
+    --bg:#f3f4f2; --card:#fff; --ink:#1d2421; --muted:#68726d; --line:#dfe3e0;
+    --accent:#2f6b4f; --accent-ink:#fff; --head:#1f4d38; --strip:#fbf4d2; --strip-ink:#3d3a2a;
+    --ok:#2f8f4f; --warn:#c58a12; --bad:#c0392b; --gray:#8b938f; --dark:#2b302d; --info:#2b6cb0;
+    --ok-bg:#e4f3ea; --warn-bg:#fbf0d9; --bad-bg:#f9e1de; --info-bg:#e3eefa; --chip:#eceee9;
+    --s1:#2a78d6; --s2:#eb6834; --grid:#e6e9e6; --surface:#fff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#151917; --card:#1f2522; --ink:#e8ece9; --muted:#93a099; --line:#323a36;
+      --accent:#5fb08a; --accent-ink:#0f1612; --head:#183d2c; --strip:#3a3520; --strip-ink:#efe6c0;
+      --ok:#5cc480; --warn:#e0b24f; --bad:#ef7d72; --gray:#7d8782; --dark:#c9cfcb; --info:#7db4ee;
+      --ok-bg:#1c3326; --warn-bg:#3a3017; --bad-bg:#40201d; --info-bg:#1b2c40; --chip:#2a322e;
+      --s1:#3987e5; --s2:#d95926; --grid:#2f3733; --surface:#1f2522; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+  a { color:var(--info); text-decoration:none; } a:hover { text-decoration:underline; }
+  header.top { background:var(--head); color:#fff; display:flex; align-items:center; gap:10px; padding:10px 16px; position:sticky; top:0; z-index:10; }
+  header.top h1 { margin:0; font-size:18px; font-weight:700; letter-spacing:.01em; }
+  header.top nav { display:flex; gap:2px; margin-left:auto; flex-wrap:wrap; }
+  header.top nav a { color:#e9f2ed; padding:7px 11px; border-radius:8px; font-size:14px; }
+  header.top nav a.on { background:rgba(255,255,255,.16); color:#fff; font-weight:600; }
+  header.top nav a:hover { text-decoration:none; background:rgba(255,255,255,.10); }
+  .strip { background:var(--strip); color:var(--strip-ink); border-bottom:1px solid var(--line); padding:7px 16px; display:flex; align-items:center; gap:10px; font-weight:650; }
+  .strip .back { font-size:20px; line-height:1; color:var(--strip-ink); padding:0 4px; }
+  .strip .grow { flex:1; text-align:center; }
+  .strip .fresh { font-weight:400; font-size:12px; opacity:.8; }
+  .wrap { padding:12px 16px 40px; max-width:1100px; margin:0 auto; }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:12px; margin-bottom:14px; }
+  .tile { background:var(--card); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  .tile h2 { margin:0; font-size:14px; font-weight:650; padding:9px 14px; background:var(--chip); border-bottom:1px solid var(--line); display:flex; align-items:center; gap:8px; }
+  .tile h2 .grow { flex:1; }
+  .tile h2 { flex-wrap:wrap; }
+  .tile .body { padding:10px 14px; }
+  .tot { display:grid; grid-template-columns:1fr auto; gap:3px 12px; }
+  .tot b { text-align:right; font-variant-numeric:tabular-nums; }
+  .stl { list-style:none; margin:0; padding:0; }
+  .stl li { display:flex; align-items:center; gap:8px; padding:3px 0; }
+  .stl li .n { margin-left:auto; font-variant-numeric:tabular-nums; font-weight:650; }
+  .stl li.zero { opacity:.5; }
+  .bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:8px 0; }
+  .grow { flex:1; }
+  .chip { border:1px solid var(--line); background:var(--chip); color:var(--ink); border-radius:999px; padding:5px 12px; cursor:pointer; font:inherit; font-size:13px; }
+  .chip.on { background:var(--accent); color:var(--accent-ink); border-color:var(--accent); }
+  .tw { overflow-x:auto; background:var(--card); border:1px solid var(--line); border-radius:10px; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { padding:7px 9px; text-align:left; border-bottom:1px solid var(--line); vertical-align:middle; white-space:nowrap; }
+  th { font-size:12px; color:var(--muted); font-weight:600; background:var(--card); position:sticky; top:0; }
+  td.n, th.n { text-align:right; font-variant-numeric:tabular-nums; }
+  tr:last-child td { border-bottom:0; }
+  tr.site td { background:var(--chip); font-weight:700; cursor:pointer; }
+  tr.barn td { font-weight:650; }
+  tr.barn td:first-child { padding-left:22px; }
+  tr.bin td:first-child { padding-left:44px; }
+  tr.bin td { color:var(--ink); font-weight:400; }
+  tr.barn.click { cursor:pointer; } tr.barn.click:hover td { background:var(--chip); }
+  .car { display:inline-block; width:14px; color:var(--muted); transition:transform .1s; } .open > td .car, .open .car { transform:rotate(90deg); }
+  .ico { display:inline-block; vertical-align:middle; }
+  .muted { color:var(--muted); } .small { font-size:12px; }
+  .warnTxt { color:var(--warn); } .badTxt { color:var(--bad); }
+  .note { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:11px 14px; margin:12px 0; font-size:13px; color:var(--muted); }
+  .note b { color:var(--ink); }
+  .err { background:var(--bad-bg); color:var(--bad); padding:10px 14px; border-radius:10px; margin:10px 0; }
+  .list { background:var(--card); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  .list a.row { display:flex; align-items:center; gap:10px; padding:13px 14px; border-bottom:1px solid var(--line); color:var(--ink); font-weight:650; }
+  .list a.row:last-child { border-bottom:0; }
+  .list a.row:hover { background:var(--chip); text-decoration:none; }
+  .list a.row .badges { margin-left:auto; display:flex; gap:10px; font-weight:650; }
+  .list a.row .chev { color:var(--muted); font-size:22px; line-height:1; }
+  .silos { display:flex; flex-wrap:wrap; justify-content:center; gap:18px; padding:14px 8px 4px; }
+  .silo { text-align:center; width:96px; }
+  .silo .nm { font-weight:700; font-size:13px; margin-bottom:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .silo .dt { font-size:12px; color:var(--muted); line-height:1.3; margin-top:2px; }
+  .kv { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
+  .kv div { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
+  .kv b { display:block; font-size:21px; font-variant-numeric:tabular-nums; }
+  .kv span { font-size:12px; color:var(--muted); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin:12px 0; }
+  .card h3 { margin:0 0 8px; font-size:15px; }
+  .charts2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:12px; }
+  .chart svg { width:100%; height:auto; display:block; }
+  .chart text.ax { font-size:11px; fill:var(--muted); }
+  .chart text.lab { font-size:11px; font-weight:600; fill:var(--ink); paint-order:stroke; stroke:var(--surface); stroke-width:3px; }
+  .legend { display:flex; flex-wrap:wrap; gap:14px; font-size:12px; margin:2px 0 6px; }
+  i.sw { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:5px; vertical-align:-1px; }
+  i.sw.ln { height:3px; width:14px; vertical-align:3px; }
+  select { font:inherit; font-size:14px; padding:6px 8px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--ink); }
+  label.f { display:inline-flex; align-items:center; gap:6px; font-size:13px; }
+  details summary { cursor:pointer; color:var(--muted); font-size:12px; margin-top:8px; }
+  #loading { padding:30px; text-align:center; color:var(--muted); }
+  .help { display:inline-block; width:18px; height:18px; border-radius:50%; border:1px solid var(--muted); color:var(--muted); font-size:12px; line-height:16px; text-align:center; cursor:help; font-weight:600; }
+  @media (max-width:640px) {
+    header.top { flex-wrap:wrap; padding:8px 10px; } header.top nav { margin-left:0; width:100%; } header.top nav a { padding:6px 8px; font-size:13px; }
+    .strip .fresh { display:none; } .wrap { padding:10px 6px 40px; } th, td { padding:6px 5px; font-size:13px; }
+    table.sum th:nth-child(4), table.sum td:nth-child(4), table.sum th:nth-child(6), table.sum td:nth-child(6),
+    table.sum th:nth-child(8), table.sum td:nth-child(8), table.sum th:nth-child(10), table.sum td:nth-child(10) { display:none; }
+    table.sum td:first-child { white-space:normal; min-width:78px; } table.sum th { font-size:11px; }
+    tr.barn td:first-child { padding-left:12px; } tr.bin td:first-child { padding-left:24px; }
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>Feed Bins</h1>
+  <nav id="nav">
+    <a href="#/" data-r="dash">Dashboard</a>
+    <a href="#/sites" data-r="sites">Sites</a>
+    <a href="#/history" data-r="history">History graph</a>
+    <a href="#/status" data-r="status">Status report</a>
+  </nav>
+</header>
+<div class="strip" id="strip"><span class="grow">Veldhuizen Farms</span></div>
+<div class="wrap">
+  <div id="err"></div>
+  <div id="loading">Loading data…</div>
+  <div id="view"></div>
+</div>
+
+<script>
+(function () {
+'use strict';
+// Feed Bins: a BinTrac-style view of the bin data (Neon feed-bins), mill tickets (Supabase FoxPro mirror) and
+// doForms head counts. Everything from "config" down to rangeKeys() is copied unchanged from feed-logistics.html,
+// so bin levels, eating rates and feed per pig per day are calculated exactly the same way on both pages.
+// If you change that logic in feed-logistics.html, copy the same block here.
+
+/* ------------------------------------------------------------------ config */
+const API = 'https://doforms-backend.vercel.app/api';
+const FEED_BINS = 'https://br-lively-rice-bd1lc3jl-feedbins.compute.c-8.us-east-2.aws.neon.tech';  
+const SB_URL = 'https://ievchqnplgdcxigvsbpk.supabase.co/rest/v1';
+// Anon key: read-only by RLS on the foxpro_mirror schema (same key the existing report page uses).
+const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlldmNocW5wbGdkY3hpZ3ZzYnBrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODgyNzk2MDksImV4cCI6MjEwMzg1NTYwOX0.H1Oib2JJkNlLXcr1rp9l7aemqE53m1sm_2BSAAVXlr8';
+const TZ = 'America/Chicago';           // mill clock: batch_history timestamps are naive Central time
+const DAY = 86400000, HOUR = 3600000;
+const TRUCK_LBS = 16000;                // the delivery truck used for every barn except the Schaap route (which uses the 50,000 lb trailer)
+const ARRIVAL_LAG_H = 3;                // assumed hours from batch finish to feed in the bin
+const CLUSTER_GAP_H = 4;                // tickets for one location closer than this = one truck trip
+const MATCH_AFTER_H = 36;               // a bin fill is looked for this long after the batch finishes (real data: most arrive 0-10 h later, some the next day)
+const MATCH_BEFORE_H = 1;
+const DELIVERY_MIN_LBS = 1500;          // matches api/binmaster-sync.js; also used for AP's day-over-day inference
+const AP_INFER_MIN_LBS = 3000;         // AP gives one level + one consumption number per day, so inferred fills must be bigger to beat timing noise
+const STALE_LEVEL_H = 30;               // level reading older than this is called stale
+// Barns fed by one dedicated trailer. The trailer holds 50,000 lb = two 25,000 lb tickets, normally for the two barns of a
+// pair, and the pairs alternate. Mixed feed can sit loaded for several days before it is driven out (maxSitH).
+const ROUTE_GROUPS = [{ name: 'Schaap', locs: ['11', '12', '913', '914'], pairs: [['914', '913'], ['11', '12']], pairNames: ['East + West', 'North + South'],
+  trailerLbs: 50000, loadLbs: 25000, maxSitH: 144, pairGapH: 14, defaultLagH: 36 }];
+function routeGroupOf(loc) { return ROUTE_GROUPS.find((g) => g.locs.includes(String(loc))) || null; }
+const MIN_LAG_H = 0.4;                  // fastest batch-to-bin delay seen at any barn
+const SENSOR_BIN_COUNT = { '21': 2 };   // Brouwer has 4 bins in FoxPro but only 2 have sensors
+const VENDORS = { binmaster: 'BinMaster', barntools: 'BarnTools', ap: 'AP' };
+// BarnTools bins use infrared cameras (consistent, but less exact than BinMaster's load cells), so their pounds get wider tolerances
+const isCameraSrc = (src) => src === 'BarnTools';
+const TOL_LOADCELL = 0.10, TOL_CAMERA = 0.20;
+
+// BarnTools reports tandem pairs / sensors by id; show them by name
+const BT_LABELS = {
+  '8ed1a28e-3c15-4ef1-8ed9-82c8a0b372a0': 'West bins (2 bins combined)',
+  'ba9d7582-7904-4507-be46-9941f4d2e471': 'East bins (2 bins combined)',
+  '1027012338': 'South bin', '1027015203': 'North bin',
+  '77843290-330e-4755-b7af-484e714a5f9c': 'East + West bins (combined)',
+  // AP report bin letters -> FoxPro bins (per Brad Oct 22): Hoogland North C = 14-S, D = 14-N; Hoogland South A = 15-S, B = 15-N.
+  'AP bin A': '15-S (AP bin A)', 'AP bin B': '15-N (AP bin B)', 'AP bin C': '14-S (AP bin C)', 'AP bin D': '14-N (AP bin D)',
+};
+const S = { open: {}, reserveDays: 1, fillPct: 95, devPct: 20, range: 'today', recon: 14, chartLoc: 'each', chartDays: 30, chartMode: 'combined', sort: { levels: null, plan: null, recon: null } };
+let NOW = Date.now();
+let D = null;       // raw loaded data
+let M = null;       // computed model
+
+/* ----------------------------------------------------------- time helpers */
+const dtf = new Intl.DateTimeFormat('en-US', { timeZone: TZ, hourCycle: 'h23', year: 'numeric', month: '2-digit',
+  day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+function tzOffsetMs(epoch) {
+  const p = {}; for (const x of dtf.formatToParts(new Date(epoch))) p[x.type] = x.value;
+  return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - Math.floor(epoch / 1000) * 1000;
+}
+function ctToEpoch(str) {        // naive Central 'YYYY-MM-DD[ T]HH:MM:SS' -> epoch ms
+  const m = String(str).match(/(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?/);
+  if (!m) return NaN;
+  const naive = Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0));
+  let e = naive - tzOffsetMs(naive);
+  e = naive - tzOffsetMs(e);
+  return e;
+}
+function ctKey(epoch) {          // epoch -> 'YYYY-MM-DD' in Central
+  const p = {}; for (const x of dtf.formatToParts(new Date(epoch))) p[x.type] = x.value;
+  return `${p.year}-${p.month}-${p.day}`;
+}
+function utcKey(epoch) { return new Date(epoch).toISOString().slice(0, 10); }
+function addDays(key, n) { const d = new Date(key + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+function dayStart(key) { return ctToEpoch(key + 'T00:00:00'); }
+function dow(key) { return new Date(key + 'T00:00:00Z').getUTCDay(); }   // 0=Sun
+function fmtDay(key) { const d = new Date(key + 'T12:00:00Z'); return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }); }
+function fmtTime(epoch) { return new Date(epoch).toLocaleString('en-US', { timeZone: TZ, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); }
+function ago(epoch) {
+  const h = (NOW - epoch) / HOUR;
+  if (h < 1) return Math.max(1, Math.round(h * 60)) + ' min ago';
+  if (h < 48) return Math.round(h) + ' h ago';
+  return Math.round(h / 24) + ' d ago';
+}
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const fmt = (n) => (n == null || !isFinite(n)) ? '—' : Math.round(n).toLocaleString('en-US');
+const mean = (a) => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+const sd = (a) => { if (a.length < 2) return 0; const m = mean(a); return Math.sqrt(mean(a.map((x) => (x - m) ** 2))); };
+
+/* ------------------------------------------------------------ data loading */
+async function getJson(url, opts) {
+  const r = await fetch(url, opts);
+  if (!r.ok) throw new Error(`${r.status} ${url.split('?')[0]}`);
+  return r.json();
+}
+function sb(path, profile) {
+  return getJson(`${SB_URL}/${path}`, { headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Accept-Profile': profile || 'foxpro_mirror' } });
+}
+async function loadAll() {
+  const since = addDays(ctKey(Date.now()), -75);
+  const tasks = {
+    binmaster: getJson(`${FEED_BINS}/binmaster-data`),
+    barntools: getJson(`${FEED_BINS}/barntools-data`),
+    ap: getJson(`${FEED_BINS}/ap-data`),
+    bins: sb('bins?select=f_bin_id,bin_name,location_i,bin_capaci,active&limit=1000'),
+    locations: sb('locations?select=location_i,descriptio,active&limit=1000'),
+    groups: sb('groups?select=group_id,aux_id,location_i,head_count,active&active=eq.true&limit=500'),
+    inventory: getJson(`${API}/inventory-data?t=${Date.now()}`, { cache: 'no-store' }).catch(() => null),   // doForms head counts; the page still works without it
+    tickets: sb(`batch_history?select=ticket_num,group_id,location_i,actual_amo,start_batc,stop_batch,recipe_id&stop_batch=gte.${since}&order=stop_batch.asc&limit=10000`),
+    sync: sb('_sync_status?select=synced_at&order=synced_at.desc&limit=1'),
+  };
+  const out = {}, errors = [];
+  await Promise.all(Object.entries(tasks).map(async ([k, p]) => {
+    try { out[k] = await p; } catch (e) { errors.push(`${k}: ${e.message}`); out[k] = null; }
+  }));
+  out.errors = errors;
+  return out;
+}
+
+/* ------------------------------------------------- group inventory (doForms head counts) */
+// Sales are entered in doForms the day the pigs ship, so Current_Inventory is today's head count.
+// api/inventory-data also keeps a timestamped history of every change, which gives the head count
+// on each past day. Feed per day = (feed per head per day) x (head that day), so a sale lowers the
+// forecast at once instead of waiting for the average to catch up. The scale rate uses the last 3 complete days, so it follows a sale or a change in eating quickly.
+const normS = (s) => String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]/g, '');
+const wordsOf = (s) => new Set(String(s == null ? '' : s).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
+function matchInventory(d, locName) {
+  const out = { ok: false, byLoc: {}, history: [], events: 0, firstEvent: null, records: 0, unmatchedGroups: [], unmatchedRecs: [], noCount: [] };
+  const inv = d.inventory;
+  if (!inv || !Array.isArray(inv.records)) return out;
+  out.ok = true; out.records = inv.records.length;
+  out.history = (inv.history || []).map((e) => ({ t: Date.parse(e.t), changes: e.changes || {} })).filter((e) => isFinite(e.t)).sort((a, b) => a.t - b.t);
+  out.events = out.history.length; out.firstEvent = out.events ? out.history[0].t : null;
+  const groups = d.groups || [];
+  const byGid = {};
+  for (const g of groups) for (const id of [g.aux_id, g.group_id]) { const k = normS(id); if (!k) continue; const a = (byGid[k] = byGid[k] || []); if (!a.includes(g)) a.push(g); }
+  const recsByGid = {};
+  for (const r of inv.records) (recsByGid[normS(r.GroupID)] = recsByGid[normS(r.GroupID)] || []).push(r);
+  const score = (r, g) => { const a = wordsOf((r.Location || '') + ' ' + (r.Center || '')), b = wordsOf(locName[String(g.location_i)] || ''); let n = 0; for (const w of b) if (a.has(w)) n++; if (normS(r.Location) && normS(r.Location) === normS(g.location_i)) n += 10; return n; };   // doForms Location can be the FoxPro location number itself (Raak: 101 / 102)
+  const claimed = new Set();
+  for (const [gid, recs] of Object.entries(recsByGid)) {
+    const gs = (byGid[gid] || []).slice();
+    if (!gs.length) { out.unmatchedRecs.push(...recs.map((r) => r.GroupID + (r.Location ? ' (' + r.Location + ')' : ''))); continue; }
+    const put = (g, r, share, shared) => {
+      claimed.add(String(g.location_i));
+      if (r.Current_Inventory == null) { out.noCount.push(locName[String(g.location_i)] || g.location_i); return; }
+      out.byLoc[String(g.location_i)] = { key: r.key, rec: r, loc: String(g.location_i), share, shared, now: r.Current_Inventory * share, fox: g };
+    };
+    if (recs.length === 1 && gs.length > 1) {                       // one record covers several FoxPro groups (Raak): split by FoxPro head count
+      const tot = gs.reduce((x, g) => x + (Number(g.head_count) || 0), 0) || gs.length;
+      for (const g of gs) put(g, recs[0], tot === gs.length ? 1 / gs.length : (Number(g.head_count) || 0) / tot, true);
+    } else {                                                        // pair records and groups by best name overlap
+      const pairs = [];
+      for (const r of recs) for (const g of gs) pairs.push({ r, g, sc: score(r, g) });
+      pairs.sort((a, b) => b.sc - a.sc);
+      const ur = new Set(), ug = new Set();
+      for (const x of pairs) { if (ur.has(x.r) || ug.has(x.g)) continue; if (recs.length > 1 && gs.length > 1 && x.sc === 0 && pairs.filter((y) => y.r === x.r).length > 1) continue; ur.add(x.r); ug.add(x.g); put(x.g, x.r, 1, false); }
+      for (const r of recs) if (!ur.has(r)) out.unmatchedRecs.push(r.GroupID + (r.Location ? ' (' + r.Location + ')' : ''));
+    }
+  }
+  for (const g of groups) if (!claimed.has(String(g.location_i))) out.unmatchedGroups.push((locName[String(g.location_i)] || 'Location ' + g.location_i) + ' [' + (g.aux_id || g.group_id) + ']');
+  return out;
+}
+// Sales that happened before the head-count history began (the history only starts when the page first saw a doForms
+// snapshot, so older days would otherwise be divided by today's smaller head count). Entered by hand: { location id: [[date, head sold], ...] }.
+// Each sale is only added back to days before the history starts, and only if it happened before then (later sales are in the history already).
+// Raak South 47 head on 10/7 and 165 on 10/12, Raak North 165 on 10/12 (per Brad, Oct 21 2026).
+const HEAD_SALES = { '102': [['2026-10-07', 47], ['2026-10-12', 165]], '101': [['2026-10-12', 165]] };
+// head count in a barn at time t, from the recorded changes (before the first record: the first value seen, plus any HEAD_SALES that happened after t)
+function headAt(invMap, m, t) {
+  let v = null, first = null, firstT = null;
+  for (const e of invMap.history) { const n = e.changes[m.key]; if (n == null) continue; if (first == null) { first = n; firstT = e.t; } if (e.t <= t) v = n; else break; }
+  let head;
+  if (v == null) {
+    head = (first != null ? first : m.rec.Current_Inventory) * m.share;
+    const sales = HEAD_SALES[m.loc] || [];
+    const hist0 = firstT != null ? firstT : Date.now();
+    for (const [day, n] of sales) { const st = Date.parse(day + 'T12:00:00Z'); if (st > t && st <= hist0) head += n; }
+  } else head = v * m.share;
+  return head;
+}
+
+/* ------------------------------------------------- BarnTools pound correction */
+// The camera sensors report a bin size larger than the real bin, so every pound figure is too high by the same ratio.
+// FoxPro's bin sizes are trusted, so per barn: factor = FoxPro capacity / BarnTools capacity. The stored data is not changed;
+// this builds a scaled copy used by the whole page (levels, per-bin readings, fills, daily eating).
+const BT_SCALE_MIN = 0.6, BT_SCALE_MAX = 1.4;       // outside this the sizes probably describe different bins, so no correction
+function scaleBarntools(bt, capOf, info) {
+  if (!bt || !bt.levelByLocation) return bt;
+  const out = { ...bt, levelByLocation: {}, deliveryEvents: { ...(bt.deliveryEvents || {}) }, byLocation: { ...(bt.byLocation || {}) } };
+  for (const [loc, L] of Object.entries(bt.levelByLocation)) {
+    const fop = capOf(loc), raw = Number(L.capacity) || (L.bins || []).reduce((x, b) => x + (Number(b.cap) || 0), 0);
+    const f = fop && raw ? fop / raw : null;
+    if (!f || f < BT_SCALE_MIN || f > BT_SCALE_MAX || Math.abs(f - 1) < 0.005) { if (f) info[loc] = { f, fop, raw, applied: false }; continue; }
+    info[loc] = { f, fop, raw, applied: true };
+    out.levelByLocation[loc] = { ...L, lbs: Math.round(L.lbs * f), capacity: Math.round(raw * f), bins: (L.bins || []).map((b) => ({ ...b, lbs: Math.round(b.lbs * f), cap: b.cap ? Math.round(b.cap * f) : b.cap })) };
+    if (bt.deliveryEvents && bt.deliveryEvents[loc]) out.deliveryEvents[loc] = bt.deliveryEvents[loc].map((e) => ({ ...e, lbs: Math.round(e.lbs * f) }));
+    if (bt.byLocation && bt.byLocation[loc]) out.byLocation[loc] = Object.fromEntries(Object.entries(bt.byLocation[loc]).map(([k, x]) => [k, x * f]));
+  }
+  for (const [loc, L] of Object.entries(bt.levelByLocation)) if (!out.levelByLocation[loc]) out.levelByLocation[loc] = L;
+  return out;
+}
+
+/* ------------------------------------------------------------------- model */
+function buildModel(d) {
+  const todayKey = ctKey(NOW);
+  const locName = {};
+  for (const l of d.locations || []) locName[String(l.location_i)] = (l.descriptio || '').trim();
+
+  // capacity per location (sensor-covered bins only where known)
+  const capByLoc = {};
+  for (const b of d.bins || []) {
+    if (b.active === false) continue;
+    const k = String(b.location_i);
+    (capByLoc[k] = capByLoc[k] || []).push(Number(b.bin_capaci) || 0);
+  }
+  const foxBinsByLoc = {};
+  for (const b of d.bins || []) { if (b.active === false) continue; (foxBinsByLoc[String(b.location_i)] = foxBinsByLoc[String(b.location_i)] || []).push({ name: b.bin_name || b.f_bin_id, cap: Number(b.bin_capaci) || 0 }); }
+  const capOf = (k) => {
+    const arr = (capByLoc[k] || []).filter((x) => x > 0).sort((a, b) => b - a);
+    const n = SENSOR_BIN_COUNT[k];
+    return (n ? arr.slice(0, n) : arr).reduce((x, y) => x + y, 0) || null;
+  };
+  const btScale = {};
+  if (d.barntools) d = { ...d, barntools: scaleBarntools(d.barntools, capOf, btScale) };
+
+  // mill tickets -> truck-trip clusters per location
+  const ticketsByLoc = {};
+  for (const t of d.tickets || []) {
+    const stop = ctToEpoch(t.stop_batch), start = ctToEpoch(t.start_batc);
+    if (!isFinite(stop)) continue;
+    const k = String(t.location_i);
+    (ticketsByLoc[k] = ticketsByLoc[k] || []).push({ n: t.ticket_num, group: t.group_id, lbs: Number(t.actual_amo) || 0, start: isFinite(start) ? start : stop, stop });
+  }
+  const clustersByLoc = {};
+  for (const [k, arr] of Object.entries(ticketsByLoc)) {
+    arr.sort((a, b) => a.stop - b.stop);
+    const cl = [];
+    for (const t of arr) {
+      const last = cl[cl.length - 1];
+      if (last && t.start - last.stop < CLUSTER_GAP_H * HOUR) { last.tickets.push(t); last.stop = Math.max(last.stop, t.stop); last.lbs += t.lbs; }
+      else cl.push({ loc: k, start: t.start, stop: t.stop, lbs: t.lbs, tickets: [t] });
+    }
+    clustersByLoc[k] = cl;
+  }
+
+  // vendor data per location
+  const vend = {};
+  const vendorMeta = {};
+  for (const v of Object.keys(VENDORS)) {
+    const x = d[v];
+    if (!x) continue;
+    vendorMeta[v] = { updatedAt: x.updatedAt ? Date.parse(x.updatedAt) : null, probe: x.schemaProbe || null };
+    for (const [loc, series] of Object.entries(x.byLocation || {})) {
+      if (!vend[loc]) vend[loc] = { vendor: v, series, updatedAt: vendorMeta[v].updatedAt };
+    }
+  }
+
+  const locIds = new Set([...Object.keys(vend), ...Object.keys(clustersByLoc).filter((k) => {
+    const c = clustersByLoc[k]; return c.length && NOW - c[c.length - 1].stop < 45 * DAY;
+  })]);
+
+  const L = [];
+  const invMap = matchInventory(d, locName);
+  const mis = misdelivery(d, clustersByLoc);
+  for (const loc of [...locIds].sort((a, b) => Number(a) - Number(b))) {
+    const v = vend[loc] || null;
+    const name = locName[loc] || `Location ${loc}`;
+    const cap = capOf(loc);
+    const cl = clustersByLoc[loc] || [];
+    const row = { loc, name, cap, vendor: v ? v.vendor : null, clusters: cl, flags: [] };
+    row.btScale = btScale[loc] && btScale[loc].applied ? btScale[loc] : null;
+    row.btCapDiff = btScale[loc] && !btScale[loc].applied ? btScale[loc] : null;
+    row.foxBins = (foxBinsByLoc[loc] || []).slice().sort((a, b) => a.name.localeCompare(b.name));
+    { const sorted = (capByLoc[loc] || []).filter((x) => x > 0).sort((a, b) => b - a); const n = SENSOR_BIN_COUNT[loc]; row.binCaps = n ? sorted.slice(0, n) : sorted; }
+
+    // ---- consumption stats (scale data)
+    row.cons = null;
+    if (v) {
+      const keys = Object.keys(v.series).sort();
+      const first = keys[0];
+      const lastComplete = addDays(utcKey(v.updatedAt || NOW), -1);
+      const val = (key) => (key < first ? undefined : (v.series[key] || 0));
+      const at = (i) => val(addDays(lastComplete, -i));
+      const days = (from, to) => { const o = []; for (let i = from; i <= to; i++) { const x = at(i); if (x !== undefined) o.push(x); } return o; };
+      const last7 = days(0, 6), recent3 = days(0, 2), base = days(3, 16);
+      const spark = []; for (let i = 6; i >= 0; i--) spark.push(at(i) == null ? 0 : at(i));
+      row.cons = {
+        lastComplete, rate7: mean(last7), rate3: mean(recent3), recent3: mean(recent3), baseMean: mean(base), baseSd: sd(base), baseN: base.length,
+        yesterday: at(0), spark, at, first,
+      };
+    }
+
+    // ---- head count (doForms) and feed per head
+    row.inv = invMap.byLoc[loc] || null;
+    if (row.inv) {
+      const m = row.inv;
+      m.headNow = m.now;
+      const headDay = (key) => headAt(invMap, m, Date.parse(key + 'T12:00:00Z'));
+      m.headDay = headDay;
+      if (row.cons) {
+        const c0 = row.cons;
+        const ph = (a, b) => { let cs = 0, hs = 0; for (let i = a; i <= b; i++) { const x = c0.at(i); if (x === undefined) continue; cs += x; hs += headDay(addDays(c0.lastComplete, -i)); } return hs > 0 ? cs / hs : null; };
+        m.ph7 = ph(0, 6); m.ph3 = ph(0, 2); m.phBase = ph(3, 16);
+        let hs = 0, n = 0; for (let i = 0; i <= 6; i++) { if (c0.at(i) === undefined) continue; hs += headDay(addDays(c0.lastComplete, -i)); n++; }
+        m.avgHead7 = n ? hs / n : null;
+      }
+    }
+
+    // mill-side rate (lbs/day delivered, trailing 28 days) -- fallback rate and cross-check
+    const win28 = NOW - 28 * DAY;
+    const mill28 = cl.filter((c) => c.stop >= win28).reduce((x, c) => x + c.lbs, 0);
+    row.mill28 = mill28;
+    row.millRate = mill28 / 28;
+
+    // ---- rate used for forecasting
+    let rate = null, rateSrc = null;
+    if (row.cons && row.cons.rate3 != null) { rate = row.cons.rate3; rateSrc = 'scale 3-day avg'; }
+    else if (row.millRate > 0) { rate = row.millRate; rateSrc = 'mill deliveries 28-day avg'; }
+    row.rateRaw = rate;
+    if (row.inv && row.inv.headNow != null) {
+      const m = row.inv;
+      if (row.cons && row.cons.rate3 != null && m.ph3 != null) { rate = m.ph3 * m.headNow; rateSrc = '3-day per-head rate × ' + fmt(m.headNow) + ' head'; }
+      else if (!(row.cons && row.cons.rate3 != null) && row.millRate > 0) {
+        let hs = 0; for (let i = 1; i <= 28; i++) hs += m.headDay(addDays(todayKey, -i));
+        const avg = hs / 28;
+        if (avg > 0) { rate = row.millRate * m.headNow / avg; rateSrc = 'mill 28-day avg × head change'; }
+      }
+    }
+    row.rate = rate; row.rateSrc = rateSrc;
+    row.idle = !!(row.cons ? (row.cons.recent3 != null && row.cons.recent3 < 300) : (cl.length ? NOW - cl[cl.length - 1].stop > 14 * DAY : true));
+    if (row.inv && row.inv.headNow === 0) { row.idle = true; row.flags.push({ k: 'mute', t: '0 head', tip: 'doForms shows no pigs in this barn, so no feed is planned for it.' }); }
+    if (row.idle) row.rate = 0;
+    if (row.inv && row.inv.avgHead7 && row.cons && row.inv.headNow > 0) {
+      const ch = row.inv.headNow - row.inv.avgHead7;
+      row.inv.change = ch;
+      if (Math.abs(ch) / row.inv.avgHead7 >= 0.03) row.flags.push({ k: 'info', t: fmt(row.inv.headNow) + ' head (' + (ch > 0 ? '+' : '−') + fmt(Math.abs(ch)) + ')', tip: `${fmt(row.inv.headNow)} pigs now vs ${fmt(row.inv.avgHead7)} on average over the last 7 days (doForms inventory). The feed forecast uses the per-head rate × today's head count.` });
+    }
+
+    // ---- deviation from normal
+    row.dev = null;
+    if (row.cons && row.cons.baseMean != null && row.cons.baseN >= 7 && row.cons.baseMean > 1500) {
+      const c = row.cons, m = row.inv;
+      let pct = (c.recent3 / c.baseMean - 1) * 100;
+      let yPct = (c.yesterday / c.baseMean - 1) * 100;
+      let yZ = c.baseSd > 0 ? (c.yesterday - c.baseMean) / c.baseSd : 0;
+      if (m && m.ph3 != null && m.phBase > 0) {          // judge eating per pig, so a sale is not flagged as a drop in eating
+        pct = (m.ph3 / m.phBase - 1) * 100;
+        const y = c.yesterday / (m.headDay(c.lastComplete) || 1);
+        yPct = (y / m.phBase - 1) * 100;
+        yZ = c.baseSd > 0 && c.baseMean > 0 ? yPct / ((c.baseSd / c.baseMean) * 100) : 0;
+      }
+      row.dev = { pct, yPct, yZ, perHead: !!(m && m.ph3 != null) };
+      if (m && m.headNow === 0) { /* empty barn: already marked 0 head */ }
+      else if (c.recent3 < 300) row.flags.push({ k: 'bad', t: 'No consumption', tip: 'Scale shows ~0 lb/day for 3 days but it normally uses ' + fmt(c.baseMean) + '. Empty barn or sensor problem.' });
+      else if (Math.abs(pct) >= S.devPct) row.flags.push({ k: Math.abs(pct) >= S.devPct * 1.75 ? 'bad' : 'warn', t: (pct > 0 ? 'Eating +' : 'Eating ') + Math.round(pct) + '%', tip: row.dev.perHead ? `Per pig, the last 3 days are ${Math.round(pct)}% vs the prior 14 days (head count taken into account).` : `Last 3 days ${fmt(c.recent3)} lb/day vs normal ${fmt(c.baseMean)} (prior 14 days).` });
+      else if (Math.abs(row.dev.yPct) >= S.devPct * 1.5 && Math.abs(yZ) >= 2) row.flags.push({ k: 'warn', t: 'Yesterday ' + (row.dev.yPct > 0 ? '+' : '') + Math.round(row.dev.yPct) + '%', tip: row.dev.perHead ? `Yesterday per pig was ${Math.round(row.dev.yPct)}% vs normal.` : `Yesterday ${fmt(c.yesterday)} lb vs normal ${fmt(c.baseMean)}.` });
+    }
+
+    row.lagH = estimateLag(loc, d, cl, mis);
+    // ---- mixed feed: arrived (in the bin), on the way, or unaccounted for
+    row.tix = ticketState(loc, cl, d, mis, clustersByLoc, row.lagH);
+    { const E0 = eventsFor(loc, d); row.camera = !!(E0 && isCameraSrc(E0.src));
+      const cal = row.tix.arrived.filter((x) => x.how === 'sensor' && x.lbs).map((x) => [x.lbs, x.c.lbs]);
+      row.fillCal = cal.length >= 2 ? { n: cal.length, pct: (cal.reduce((a, x) => a + x[0], 0) / cal.reduce((a, x) => a + x[1], 0) - 1) * 100 } : null; }
+    row.inbound = row.tix.transit.map((x) => ({ t: x.t, lbs: x.c.lbs, nums: x.c.tickets.map((t) => t.n), stop: x.c.stop }));
+    // ---- current level
+    row.level = currentLevel(loc, d, v, row, cl, cap);
+    row.daysLeft = (row.level && row.rate > 0) ? row.level.lbs / row.rate : null;
+    row.runOut = (row.daysLeft != null) ? NOW + row.daysLeft * DAY : null;
+    if (row.level && row.level.stale) row.flags.push({ k: 'warn', t: 'Stale level', tip: 'Last level reading is ' + ago(row.level.asOf) + '.' });
+    if (row.level && row.cap && row.level.measured && row.level.raw > row.cap * 1.25) row.flags.push({ k: 'warn', t: 'Level > capacity', tip: `Reading ${fmt(row.level.raw)} vs capacity ${fmt(row.cap)} — check units/bin mapping.` });
+
+    // ---- 28-day mass balance: mill shipped vs scale consumed
+    row.balance = null;
+    if (row.cons && cap) {
+      const to = row.cons.lastComplete, from = addDays(to, -27);
+      let consumed = 0, n = 0;
+      for (let i = 0; i < 28; i++) { const x = row.cons.at(i); if (x !== undefined) { consumed += x; n++; } }
+      if (n >= 14) {
+        const fromE = dayStart(from), toE = dayStart(addDays(to, 1));
+        const delivered = cl.filter((c) => c.stop + row.lagH * HOUR >= fromE && c.stop + row.lagH * HOUR < toE).reduce((x, c) => x + c.lbs, 0);
+        const diff = delivered - consumed;
+        const tol = cap + 0.08 * Math.max(delivered, consumed);
+        row.balance = { delivered, consumed, diff, tol, days: n, bad: Math.abs(diff) > tol };
+        if (row.balance.bad) row.flags.push({ k: diff > 0 ? 'bad' : 'warn', t: diff > 0 ? 'Shipped > eaten' : 'Eaten > shipped',
+          tip: `Last ${n} days: mill shipped ${fmt(delivered)} lb, scale consumed ${fmt(consumed)} lb (gap ${fmt(diff)}). More than the bins can hold (${fmt(cap)}), so tickets and scale disagree.` });
+      }
+    }
+    L.push(row);
+  }
+
+  // reconcile tickets vs detected deliveries
+  const recon = reconcile(L, d, clustersByLoc, mis);
+  for (const r of L) {
+    const bad = recon.rows.filter((x) => x.loc === r.loc && x.sev === 'bad' && x.stop > NOW - S.recon * DAY).length;
+    if (bad) r.flags.push({ k: 'bad', t: bad + ' delivery mismatch' + (bad > 1 ? 'es' : ''), tip: 'See the "Batch vs delivery" tab.' });
+  }
+
+  const trailers = ROUTE_GROUPS.map((g) => trailerList(g, clustersByLoc, mis.find((m) => m.group === g), L));
+  return { todayKey, L, recon, vendorMeta, mis, trailers, inv: invMap };
+}
+
+function currentLevel(loc, d, v, row, cl, cap) {
+  const ap = d.ap && d.ap.levelByLocation && d.ap.levelByLocation[loc];
+  let measured = null;
+  for (const k of ['binmaster', 'barntools']) {
+    const lv = d[k] && d[k].levelByLocation && d[k].levelByLocation[loc];
+    if (lv && lv.asOf) { measured = { lbs: lv.lbs, raw: lv.lbs, asOf: Date.parse(lv.asOf), src: VENDORS[k], bins: lv.bins }; break; }
+  }
+  if (measured) {
+    /* measured from a bin sensor feed */
+  } else if (ap && Object.keys(ap).length) {
+    const dk = Object.keys(ap).sort().pop();
+    measured = { lbs: ap[dk], raw: ap[dk], asOf: ctToEpoch(dk + 'T12:00:00'), src: 'AP (daily)', daily: true };
+    // the AP report lists every bin (A, B, C, D) separately; use them when this day has a reading for each bin of the barn
+    const apb = d.ap.levelByBin && d.ap.levelByBin[loc];
+    if (apb) {
+      const letters = Object.keys(apb).sort();
+      if (letters.length && letters.every((b) => apb[b][dk] != null)) measured.bins = letters.map((b) => ({ label: 'AP bin ' + b, lbs: apb[b][dk], t: new Date(measured.asOf).toISOString() }));
+    }
+  }
+  const rate = row.rate || 0;
+  if (measured) {
+    // roll the reading forward to now: minus eating, plus tickets that arrived since
+    const el = Math.max(0, NOW - measured.asOf);
+    let added = 0;
+    // a bin sensor already contains everything that arrived; only barns without sensor events need tickets added
+    if (!(row.tix && row.tix.sensed && !measured.daily)) for (const x of row.tix.arrived) if (x.t > measured.asOf && x.t <= NOW) added += x.c.lbs;
+    let est = measured.lbs - rate * el / DAY + added;
+    if (cap) est = Math.min(est, cap);
+    est = Math.max(0, est);
+    return { lbs: est, measured: true, src: measured.src, asOf: measured.asOf, raw: measured.raw, rolled: el > 3 * HOUR || added > 0,
+      stale: el > STALE_LEVEL_H * HOUR && !measured.daily || (measured.daily && el > 3 * DAY), added, bins: measured.bins };
+  }
+  // no level feed: bounded mass balance (start empty vs start full) from tickets and scale data
+  if (!cap || !cl.length) return null;
+  const startE = NOW - 28 * DAY;
+  const evs = [];
+  for (const x of row.tix.arrived) if (x.t >= startE && x.t <= NOW) evs.push({ t: x.t, lbs: x.c.lbs });
+  const step = (init) => {
+    let lvl = init, t = startE;
+    const all = evs.slice().sort((a, b) => a.t - b.t);
+    let i = 0;
+    for (let tt = startE; tt < NOW; tt += 6 * HOUR) {
+      const t2 = Math.min(NOW, tt + 6 * HOUR);
+      let add = 0; while (i < all.length && all[i].t <= t2) { add += all[i].lbs; i++; }
+      lvl = Math.min(cap, Math.max(0, lvl + add - dailyRateAt(row, tt) * (t2 - tt) / DAY));
+    }
+    return lvl;
+  };
+  const lo = step(0), hi = step(cap);
+  return { lbs: lo, hi, measured: false, src: 'estimated', asOf: NOW, stale: false, raw: lo };
+}
+function dailyRateAt(row, epoch) {
+  if (row.cons) { const x = row.cons.at ? scaleOn(row, epoch) : null; if (x != null) return x; }
+  return row.rate || 0;
+}
+function scaleOn(row, epoch) {
+  const key = utcKey(epoch);
+  const c = row.cons; if (!c || key > c.lastComplete) return row.rate || 0;
+  const i = Math.round((Date.parse(c.lastComplete) - Date.parse(key)) / DAY);
+  const x = c.at(i); return x === undefined ? (row.rate || 0) : x;
+}
+
+/* ------------------------------------------------ mixed feed: arrived or on the way */
+// For every mill truck trip at a location: has it reached the bin (arrived), is it still on its way (transit: mixed, not yet
+// seen in a bin), or is it unaccounted for. Returned times: arrived -> when it reached the bin; transit -> when it is expected.
+function ticketState(loc, cl, d, mis, clustersByLoc, lagH) {
+  const st = { arrived: [], transit: [], unseen: [], pre: [], cross: [], sensed: false, inferred: false };
+  const E = eventsFor(loc, d);
+  const sensed = !!(E && !E.daily && !E.ev.some((e) => e.daily));
+  const g = routeGroupOf(loc);
+  const gm = g ? (mis || []).find((m) => m.group === g) : null;
+  st.sensed = sensed;
+  const due = (c) => Math.max(NOW + 60000, c.stop + lagH * HOUR);
+  const byLag = (c) => { const arr = c.stop + lagH * HOUR; if (arr <= NOW) st.arrived.push({ c, t: arr, how: 'lag' }); else st.transit.push({ c, t: arr }); };
+  if (g && sensed && gm) {
+    for (const c of cl) {
+      const m = gm.tripMap.get(c);
+      if (m && m.kind === 'own') st.arrived.push({ c, t: m.fill.t, how: 'sensor', lag: m.lag, lbs: m.fill.lbs });
+      else if (m) st.cross.push({ c, fill: m.fill, lag: m.lag });
+      else if (E.from && c.stop < E.from) st.pre.push(c);
+      else if (NOW - c.stop <= g.maxSitH * HOUR) st.transit.push({ c, t: due(c) });
+      else st.unseen.push(c);
+    }
+  } else if (g && gm) {
+    // no sensor here (Schaap South): the trailer takes the partner barn's load on the same run, so follow the partner
+    const pair = g.pairs.find((p) => p.includes(loc)), mate = pair && pair.find((x) => x !== loc);
+    const mateCl = (mate && clustersByLoc[mate]) || [], mateE = mate ? eventsFor(mate, d) : null;
+    for (const c of cl) {
+      let near = null;
+      for (const m of mateCl) if (Math.abs(m.stop - c.stop) <= g.pairGapH * HOUR && (!near || Math.abs(m.stop - c.stop) < Math.abs(near.stop - c.stop))) near = m;
+      if (!near || !mateE) { byLag(c); continue; }
+      const mm = gm.tripMap.get(near);
+      if (mm && mm.kind === 'own') { st.arrived.push({ c, t: mm.fill.t, how: 'partner' }); st.inferred = true; }
+      else if (mm) st.unseen.push(c);                                            // partner's load went to another barn: this one is unknown
+      else if (mateE.from && near.stop < mateE.from) byLag(c);
+      else if (NOW - c.stop <= g.maxSitH * HOUR) st.transit.push({ c, t: due(c) });
+      else st.unseen.push(c);
+    }
+  } else if (sensed) {
+    const { got } = matchLoc(cl, E);
+    cl.forEach((c, j) => {
+      if (E.from && c.stop < E.from) st.pre.push(c);
+      else if (got[j].length) st.arrived.push({ c, t: Math.min(...got[j].map((e) => e.t)), how: 'sensor', lbs: got[j].reduce((a, e) => a + e.lbs, 0) });
+      else if (NOW < c.stop + MATCH_AFTER_H * HOUR) st.transit.push({ c, t: due(c) });
+      else st.unseen.push(c);
+    });
+  } else {
+    for (const c of cl) byLag(c);
+  }
+  return st;
+}
+
+/* -------------------------------------------------------------- reconcile */
+function eventsFor(loc, d) {
+  for (const k of ['binmaster', 'barntools']) {
+    const v = d[k];
+    if (!v || !v.deliveryEvents) continue;
+    const hasLevel = v.levelByLocation && v.levelByLocation[loc];
+    if (!v.deliveryEvents[loc] && !(k === 'binmaster' ? (v.byLocation && v.byLocation[loc]) : hasLevel)) continue;
+    return { src: VENDORS[k], syncAt: Date.parse(v.updatedAt), from: v.eventsFrom ? Date.parse(v.eventsFrom) : null,
+      ev: (v.deliveryEvents[loc] || []).map((e) => ({ t: Date.parse(e.t), lbs: e.lbs, bin: e.bin })) };
+  }
+  const ap = d.ap;
+  if (ap && ap.levelByLocation && ap.levelByLocation[loc]) {
+    const lv = ap.levelByLocation[loc], cs = (ap.byLocation && ap.byLocation[loc]) || {};
+    const lb = (ap.levelByBin && ap.levelByBin[loc]) || null, cb = (ap.byBin && ap.byBin[loc]) || {};
+    const letters = lb ? Object.keys(lb).sort() : [];
+    const keys = Object.keys(lv).sort(), ev = [];
+    for (let i = 1; i < keys.length; i++) {
+      if (addDays(keys[i - 1], 1) !== keys[i]) continue;
+      const a = keys[i - 1], b = keys[i];
+      let lbs;
+      if (letters.length && letters.every((x) => lb[x][a] != null && lb[x][b] != null)) {
+        // the report gives each bin its own level and consumption, so look for a fill bin by bin (a fill in one bin is not hidden by the other bin eating)
+        lbs = 0; for (const x of letters) { const f = lb[x][b] - lb[x][a] + ((cb[x] && cb[x][b]) || 0); if (f >= AP_INFER_MIN_LBS) lbs += f; }
+      } else lbs = lv[b] - lv[a] + (cs[b] || 0);        // days before per-bin history was kept: barn total only
+      if (lbs >= AP_INFER_MIN_LBS) ev.push({ t: ctToEpoch(b + 'T12:00:00'), lbs: Math.round(lbs), daily: true, date: b });
+    }
+    return { src: 'AP (daily)', daily: true, syncAt: Date.parse(ap.updatedAt), from: keys.length ? ctToEpoch(addDays(keys[0], 1) + 'T00:00:00') : null, ev };
+  }
+  return null;
+}
+
+// One-to-one-ish matching of truck trips (clusters) to detected bin fills (events).
+// Events are taken in time order; each goes to the EARLIEST trip whose window contains it and which
+// still has at least 40% of the event's pounds left unaccounted for. A trip can absorb several events
+// (two bins filled from one truck); a fill that no open trip can absorb is left unclaimed.
+function matchLoc(cl, E) {
+  const rem = cl.map((c) => c.lbs), got = cl.map(() => []), claimed = new Set();
+  if (!E) return { got, claimed };
+  const order = E.ev.map((e, i) => i).sort((a, b) => E.ev[a].t - E.ev[b].t);
+  for (const i of order) {
+    const e = E.ev[i];
+    for (let j = 0; j < cl.length; j++) {
+      const c = cl[j];
+      if (E.from && c.stop < E.from) continue;   // predates sensor history: can't be checked, so it must not absorb later fills
+      const stopKey = ctKey(c.stop), startKey = ctKey(c.start);
+      const inWin = e.daily ? (e.date >= startKey && e.date <= addDays(stopKey, 2))
+        : (e.t >= c.start - MATCH_BEFORE_H * HOUR && e.t <= c.stop + MATCH_AFTER_H * HOUR);
+      if (inWin && rem[j] >= 0.4 * e.lbs) { got[j].push(e); rem[j] -= e.lbs; claimed.add(i); break; }
+    }
+  }
+  return { got, claimed };
+}
+
+// Typical hours from "batch finished" to "feed in the bin" at this location, learned from matched fills.
+function estimateLag(loc, d, cl, mis) {
+  const g = routeGroupOf(loc);
+  if (g) {
+    const gm = (mis || []).find((m) => m.group === g);
+    const lags = gm ? gm.rows.filter((x) => x.kind === 'own').map((x) => x.lag).sort((a, b) => a - b) : [];
+    if (lags.length < 2) return g.defaultLagH;
+    return Math.min(g.maxSitH, Math.max(ARRIVAL_LAG_H, lags[Math.floor(lags.length / 2)]));
+  }
+  const E = eventsFor(loc, d);
+  if (!E || E.daily || E.ev.some((e) => e.daily)) return ARRIVAL_LAG_H;
+  const { got } = matchLoc(cl, E);
+  const lags = [];
+  got.forEach((g, j) => { if (g.length) lags.push(Math.max(0, (Math.min(...g.map((e) => e.t)) - cl[j].stop) / HOUR)); });
+  if (lags.length < 2) return ARRIVAL_LAG_H;
+  lags.sort((a, b) => a - b);
+  return Math.min(MATCH_AFTER_H, Math.max(ARRIVAL_LAG_H, lags[Math.floor(lags.length / 2)]));
+}
+
+function reconcile(L, d, clustersByLoc, mis) {
+  const rows = [];
+  const nameOf = (loc) => { const r = L.find((x) => x.loc === loc); return r ? r.name : 'Location ' + loc; };
+  for (const row of L) {
+    const cl = clustersByLoc[row.loc] || [];
+    const E = eventsFor(row.loc, d);
+    const g = routeGroupOf(row.loc), gm = g && (mis || []).find((m) => m.group === g);
+    if (g && gm && E && !E.ev.some((e) => e.daily)) {
+      // dedicated-trailer barns: each ticket is paired with a fill at ANY barn of the route (mixed feed can sit up to several days)
+      cl.forEach((c) => {
+        const base = { loc: row.loc, name: row.name, stop: c.stop, start: c.start, mill: c.lbs, tickets: c.tickets.map((t) => t.n), group: c.tickets[0].group };
+        if (E.from && c.stop < E.from) { rows.push({ ...base, status: 'Before sensor history', sev: 'mute', detected: null }); return; }
+        const m = gm.tripMap.get(c);
+        if (!m) {
+          const onWay = row.tix.transit.some((x) => x.c === c);
+          rows.push({ ...base, detected: onWay ? null : 0, status: onWay ? 'On the way (not seen in a bin yet)' : 'No fill detected', sev: onWay ? 'info' : 'bad' });
+          return;
+        }
+        if (m.kind === 'cross') { rows.push({ ...base, detected: m.fill.lbs, diff: m.fill.lbs - c.lbs, status: 'Reached ' + nameOf(m.fill.loc) + ' instead', sev: 'bad', src: E.src, lagH: m.lag }); return; }
+        const det = m.fill.lbs, diff = det - c.lbs, tol = Math.max((isCameraSrc(E.src) ? TOL_CAMERA : TOL_LOADCELL) * c.lbs, 1200);
+        let status = 'Matches', sev = 'ok';
+        if (diff < -tol) { status = 'Bin gained less'; sev = 'bad'; } else if (diff > tol) { status = 'Bin gained more'; sev = 'bad'; }
+        rows.push({ ...base, detected: det, diff, status, sev, src: E.src, evs: [m.fill], lagH: m.lag });
+      });
+      gm.rows.filter((x) => x.kind === 'unexplained' && x.fill.loc === row.loc).forEach((x) => {
+        rows.push({ loc: row.loc, name: row.name, stop: x.fill.t, start: x.fill.t, mill: 0, tickets: [], detected: x.fill.lbs, diff: x.fill.lbs, status: 'Fill with no ticket', sev: 'bad', src: E.src, evs: [x.fill] });
+      });
+      continue;
+    }
+    const { got, claimed } = matchLoc(cl, E);
+    cl.forEach((c, j) => {
+      const base = { loc: row.loc, name: row.name, stop: c.stop, start: c.start, mill: c.lbs, tickets: c.tickets.map((t) => t.n), group: c.tickets[0].group };
+      if (!E) {
+        const a = row.tix && row.tix.arrived.find((x) => x.c === c), tr = row.tix && row.tix.transit.find((x) => x.c === c);
+        if (a && a.how === 'partner') rows.push({ ...base, status: 'Delivered with its partner barn (inferred)', sev: 'mute', detected: null });
+        else if (tr) rows.push({ ...base, status: 'On the way (not seen in a bin yet)', sev: 'info', detected: null });
+        else rows.push({ ...base, status: 'No level feed', sev: 'mute', detected: null });
+        return;
+      }
+      if (E.from && c.stop < E.from) { rows.push({ ...base, status: 'Before sensor history', sev: 'mute', detected: null }); return; }
+      const hit = got[j];
+      if (!hit.length) {
+        const pending = NOW < c.stop + MATCH_AFTER_H * HOUR;
+        const awaiting = E.syncAt && c.stop + ARRIVAL_LAG_H * HOUR > E.syncAt;   // sensors haven't synced since it was batched
+        const stale = row.level && row.level.stale;
+        if (awaiting) rows.push({ ...base, detected: null, status: 'Awaiting next sensor sync', sev: 'info' });
+        else rows.push({ ...base, detected: 0, status: pending ? 'On the way (not seen in a bin yet)' : (stale ? 'Not detected (stale sensor)' : 'No fill detected'), sev: pending ? 'info' : 'bad' });
+        return;
+      }
+      const det = hit.reduce((x, e) => x + e.lbs, 0);
+      const diff = det - c.lbs, tol = Math.max((isCameraSrc(E.src) ? TOL_CAMERA : TOL_LOADCELL) * c.lbs, 1200);
+      let status = 'Matches', sev = 'ok';
+      if (diff < -tol) {
+        // a partly-filled trip may still be unloading into its second bin
+        const open = NOW < c.stop + MATCH_AFTER_H * HOUR;
+        status = open ? 'Partly filled so far' : 'Bin gained less'; sev = open ? 'info' : 'bad';
+      } else if (diff > tol) { status = 'Bin gained more'; sev = 'bad'; }
+      rows.push({ ...base, detected: det, diff, status, sev, src: E.src, evs: hit, lagH: (Math.min(...hit.map((e) => e.t)) - c.stop) / HOUR });
+    });
+    if (E) {
+      E.ev.forEach((e, i) => {
+        if (claimed.has(i)) return;
+        if (E.from && e.t < E.from + MATCH_AFTER_H * HOUR) return;   // its ticket may predate sensor history
+        rows.push({ loc: row.loc, name: row.name, stop: e.t, start: e.t, mill: 0, tickets: [], detected: e.lbs, diff: e.lbs, status: 'Fill with no ticket', sev: 'bad', src: E.src, evs: [e] });
+      });
+    }
+  }
+  rows.sort((a, b) => b.stop - a.stop);
+  return { rows };
+}
+
+/* ----------------------------------------------------- misdelivery check */
+// Hungarian algorithm (min-cost assignment, rows <= cols). Returns col index per row.
+function hungarian(cost) {
+  const n = cost.length, m = cost[0].length, INF = 1e12;
+  const u = new Array(n + 1).fill(0), v = new Array(m + 1).fill(0), p = new Array(m + 1).fill(0), way = new Array(m + 1).fill(0);
+  for (let i = 1; i <= n; i++) {
+    p[0] = i; let j0 = 0;
+    const minv = new Array(m + 1).fill(INF), used = new Array(m + 1).fill(false);
+    do {
+      used[j0] = true;
+      const i0 = p[j0]; let delta = INF, j1 = 0;
+      for (let j = 1; j <= m; j++) if (!used[j]) {
+        const cur = cost[i0 - 1][j - 1] - u[i0] - v[j];
+        if (cur < minv[j]) { minv[j] = cur; way[j] = j0; }
+        if (minv[j] < delta) { delta = minv[j]; j1 = j; }
+      }
+      for (let j = 0; j <= m; j++) { if (used[j]) { u[p[j]] += delta; v[j] -= delta; } else minv[j] -= delta; }
+      j0 = j1;
+    } while (p[j0] !== 0);
+    do { const j1 = way[j0]; p[j0] = p[j1]; j0 = j1; } while (j0);
+  }
+  const ans = new Array(n).fill(-1);
+  for (let j = 1; j <= m; j++) if (p[j]) ans[p[j] - 1] = j - 1;
+  return ans;
+}
+
+// For barns served by one truck: take every bin fill the sensors saw, and every mill truck trip for
+// any barn in the group, and find the most plausible one-to-one pairing (fill comes after the batch,
+// pounds roughly agree, shorter delay preferred, own-barn pairing preferred). A fill whose best
+// ticket belongs to a DIFFERENT barn is reported as a possible misdelivery.
+function misdelivery(d, clustersByLoc, names) {
+  const out = [];
+  for (const g of ROUTE_GROUPS) {
+    const fills = [], trips = [];
+    let from = null;
+    for (const loc of g.locs) {
+      const E = eventsFor(loc, d);
+      if (E) {
+        if (E.from != null) from = Math.max(from == null ? 0 : from, E.from);
+        const evs = E.ev.filter((e) => !e.daily).slice().sort((a, b) => a.t - b.t);
+        let cur = null;
+        for (const e of evs) {
+          if (E.from && e.t < E.from) continue;
+          if (cur && e.t - cur.last <= 3 * HOUR) { cur.lbs += e.lbs; cur.last = e.t; cur.bins.push(e.bin); }
+          else { cur = { loc, t: e.t, last: e.t, lbs: e.lbs, bins: [e.bin], cam: isCameraSrc(E.src) }; fills.push(cur); }
+        }
+      }
+    }
+    for (const loc of g.locs) for (const c of clustersByLoc[loc] || []) trips.push({ loc, c });
+    // only consider trips late enough to be covered by sensor history of at least one barn
+    const t0 = Math.min(...g.locs.map((l) => { const E = eventsFor(l, d); return E && E.from ? E.from : Infinity; }));
+    const usableTrips = trips.filter((x) => isFinite(t0) && x.c.stop >= t0 - 1 * HOUR).sort((a, b) => a.c.stop - b.c.stop);
+    const tripMap = new Map();
+    if (!fills.length) { out.push({ group: g, rows: [], note: 'No sensor fills recorded yet for this group.', unsensed: [], t0, tripMap }); continue; }
+    fills.sort((a, b) => a.t - b.t);
+    const U = 3, BIG = 1e6;
+    const cost = fills.map((f) => {
+      const row = usableTrips.map((tr) => {
+        const lag = (f.t - tr.c.stop) / HOUR;
+        if (lag < MIN_LAG_H || lag > g.maxSitH) return BIG;
+        const rel = Math.abs(f.lbs - tr.c.lbs) / tr.c.lbs;
+        if (rel > (f.cam ? 0.3 : 0.2) && Math.abs(f.lbs - tr.c.lbs) > 2500) return BIG;
+        // Own-barn pairings are strongly preferred, so the result is the FEWEST cross-barn deliveries
+        // consistent with the data (a conservative reading); delay only breaks ties.
+        return 0.15 * lag / 24 + 0.02 * (lag / 24) * (lag / 24) + rel * 4 + (tr.loc === f.loc ? 0 : 1.5);   // convex delay term: oldest ticket goes to the oldest fill (FIFO)
+      });
+      for (let k = 0; k < fills.length; k++) row.push(U);   // "no ticket explains this fill"
+      return row;
+    });
+    const asg = hungarian(cost);
+    const used = new Set(); const rows = [];
+    fills.forEach((f, i) => {
+      const j = asg[i];
+      if (j < 0 || j >= usableTrips.length || cost[i][j] >= BIG) { rows.push({ fill: f, trip: null, kind: 'unexplained' }); return; }
+      const tr = usableTrips[j]; used.add(j);
+      // could the barn's OWN tickets have explained it? (same-barn trips in window that are free or matched elsewhere)
+      const own = usableTrips.filter((x) => x.loc === f.loc && (f.t - x.c.stop) / HOUR >= MIN_LAG_H && (f.t - x.c.stop) / HOUR <= g.maxSitH);
+      const kind = tr.loc === f.loc ? 'own' : 'cross', lagX = (f.t - tr.c.stop) / HOUR;
+      tripMap.set(tr.c, { kind, fill: f, lag: lagX });
+      rows.push({ fill: f, trip: tr, kind, lag: lagX, ownCandidates: own.length });
+    });
+    const sensed = new Set(g.locs.filter((l) => eventsFor(l, d)));
+    const unmatchedTrips = usableTrips.filter((x, j) => !used.has(j));
+    out.push({ group: g, rows, unmatchedTrips, sensed, t0, tripMap });
+  }
+  return out;
+}
+
+/* --------------------------------------------------- trailer loads (route groups) */
+// The dedicated trailer carries two 25,000 lb tickets, normally one per barn of a pair, and the pairs alternate.
+// Tickets for the two barns of a pair mixed within pairGapH of each other are treated as one trailer.
+function trailerList(g, clustersByLoc, gm, L) {
+  const items = [];
+  for (const loc of g.locs) for (const c of clustersByLoc[loc] || []) items.push({ loc, c });
+  items.sort((a, b) => a.c.stop - b.c.stop);
+  const used = new Set(), out = [];
+  for (const it of items) {
+    if (used.has(it)) continue;
+    used.add(it);
+    const pi = g.pairs.findIndex((p) => p.includes(it.loc));
+    const mate = g.pairs[pi].find((x) => x !== it.loc);
+    let best = null;
+    for (const o of items) if (!used.has(o) && o.loc === mate && Math.abs(o.c.stop - it.c.stop) <= g.pairGapH * HOUR && (!best || Math.abs(o.c.stop - it.c.stop) < Math.abs(best.c.stop - it.c.stop))) best = o;
+    if (best) used.add(best);
+    const loads = [it, best].filter(Boolean).sort((a, b) => a.c.stop - b.c.stop);
+    for (const ld of loads) {
+      const row = L.find((r) => r.loc === ld.loc), tix = row && row.tix;
+      const a = tix && tix.arrived.find((x) => x.c === ld.c), tr = tix && tix.transit.find((x) => x.c === ld.c), cr = tix && tix.cross.find((x) => x.c === ld.c);
+      ld.state = a ? { k: 'arrived', t: a.t, how: a.how } : tr ? { k: 'transit', t: tr.t } : cr ? { k: 'cross', fill: cr.fill } : (tix && tix.pre.includes(ld.c)) ? { k: 'pre' } : { k: 'unknown' };
+    }
+    const st = loads.some((l) => l.state.k === 'cross') ? 'cross' : loads.some((l) => l.state.k === 'transit') ? 'transit'
+      : loads.every((l) => l.state.k === 'arrived') ? 'arrived' : loads.some((l) => l.state.k === 'unknown') ? 'unknown' : 'pre';
+    out.push({ pair: pi, name: g.pairNames[pi], mixed: loads[loads.length - 1].c.stop, lbs: loads.reduce((x, l) => x + l.c.lbs, 0), loads, status: st });
+  }
+  out.sort((a, b) => a.mixed - b.mixed);
+  out.forEach((t, i) => { t.repeat = i > 0 && out[i - 1].pair === t.pair; });
+  return out;
+}
+
+/* ------------------------------------------------------------ delivery plan */
+function plan(row, horizonDays) {
+  const out = [];
+  if (!row.rate || row.rate <= 0 || !row.cap || !row.level) return out;
+  const fillTo = row.cap * S.fillPct / 100;
+  const reserve = row.rate * S.reserveDays;
+  let level = row.level.lbs, t = NOW;
+  const todayKey = ctKey(NOW);
+  for (let d = 0; d <= horizonDays; d++) {
+    const key = addDays(todayKey, d);
+    const end = dayStart(addDays(key, 1));
+    // feed already mixed and on its way lands in this day's window
+    const inb = (row.inbound || []).filter((x) => x.t > t && x.t <= end).reduce((a, x) => a + x.lbs, 0);
+    const endLevel = Math.min(row.cap, level - row.rate * (end - t) / DAY + inb);
+    if (endLevel < reserve) {
+      const have = Math.max(0, endLevel);
+      const need = Math.max(0, fillTo - have);
+      if (need >= 1000) {
+        // whole truckloads, refilling toward the target without overfilling the bins
+        const n = Math.max(1, Math.min(Math.ceil(need / TRUCK_LBS), Math.floor((row.cap - have) / TRUCK_LBS)));
+        const lbs = n * TRUCK_LBS;
+        out.push({ loc: row.loc, name: row.name, key, lbs, trucks: n, urgent: d === 0 && level < reserve, est: !row.level.measured, runsOutToday: endLevel <= 0, inb: (row.inbound || []).reduce((a, x) => a + x.lbs, 0) });
+        level = have + lbs;
+      } else level = have;
+      t = end;
+    } else { level = endLevel; t = end; }
+  }
+  return out;
+}
+
+// Barns served by the dedicated trailer are planned two at a time: one 50,000 lb trailer = a 25,000 lb load for each barn of a
+// pair. A trailer is never sent half full, so when one barn needs feed its partner rides along if a whole load fits in it.
+function planPair(rows, pi, horizonDays, g) {
+  const out = [];
+  const st = rows.map((r) => ({ r, level: r.level.lbs, reserve: r.rate * S.reserveDays }));
+  let t = NOW;
+  const todayKey = ctKey(NOW);
+  for (let d = 0; d <= horizonDays; d++) {
+    const key = addDays(todayKey, d);
+    const end = dayStart(addDays(key, 1));
+    const ends = st.map((x) => {
+      const inb = (x.r.inbound || []).filter((y) => y.t > t && y.t <= end).reduce((a, y) => a + y.lbs, 0);
+      return Math.min(x.r.cap, x.level - x.r.rate * (end - t) / DAY + inb);
+    });
+    const need = ends.map((e, i) => e < st[i].reserve);
+    if (need.some(Boolean)) {
+      ends.forEach((e, i) => {
+        const x = st[i], have = Math.max(0, e);
+        const room = x.r.cap * S.fillPct / 100 - have;
+        const load = need[i] ? g.loadLbs : (room >= g.loadLbs ? g.loadLbs : 0);
+        if (load) out.push({ loc: x.r.loc, name: x.r.name, key, lbs: load, trucks: 0, trailer: true, pair: pi, topUp: !need[i], urgent: d === 0 && x.level < x.reserve,
+          est: !x.r.level.measured, runsOutToday: e <= 0, inb: (x.r.inbound || []).reduce((a, y) => a + y.lbs, 0) });
+        x.level = have + load;
+      });
+    } else ends.forEach((e, i) => { st[i].level = e; });
+    t = end;
+  }
+  return out;
+}
+
+function planAll(L, horizon) {
+  const out = [], done = new Set();
+  for (const g of ROUTE_GROUPS) g.pairs.forEach((pair, pi) => {
+    const rows = pair.map((l) => L.find((r) => r.loc === l)).filter(Boolean);
+    if (rows.length === 2 && rows.every((r) => r.rate > 0 && r.cap && r.level)) { rows.forEach((r) => done.add(r.loc)); out.push(...planPair(rows, pi, horizon, g)); }
+  });
+  for (const r of L) if (!done.has(r.loc)) out.push(...plan(r, horizon));
+  return out;
+}
+// truckloads and Schaap trailers in a set of planned deliveries (a trailer = 50,000 lb, never half a trailer)
+function countLoads(items) {
+  let trucks = 0; const tr = {};
+  for (const p of items) { if (p.trailer) { const k = p.key + '|' + p.pair; tr[k] = (tr[k] || 0) + p.lbs; } else trucks += p.trucks; }
+  const trailers = Object.values(tr).reduce((a, l) => a + Math.max(1, Math.ceil(l / ROUTE_GROUPS[0].trailerLbs)), 0);
+  return { trucks, trailers };
+}
+const loadsTxt = (c) => [c.trucks ? `${c.trucks} truck${c.trucks === 1 ? '' : 's'}` : '', c.trailers ? `${c.trailers} Schaap trailer${c.trailers === 1 ? '' : 's'}` : ''].filter(Boolean).join(' + ') || 'no loads';
+
+function rangeKeys() {
+  const t = ctKey(NOW);
+  const endOfWeek = addDays(t, (7 - dow(t)) % 7);        // Sunday ends the week
+  const r = {
+    today: [t, t, 'Today'], tomorrow: [addDays(t, 1), addDays(t, 1), 'Tomorrow'],
+    next3: [t, addDays(t, 2), 'Next 3 days'], week: [t, endOfWeek, 'Rest of this week'],
+    next7: [t, addDays(t, 6), 'Next 7 days'], nextweek: [addDays(endOfWeek, 1), addDays(endOfWeek, 7), 'Next week'],
+    next14: [t, addDays(t, 13), 'Next 14 days'],
+  };
+  return r;
+}
+
+/* ======================================================================================================
+   Feed Bins page (BinTrac-style). Everything below is new; everything above is shared with feed-logistics.
+   ====================================================================================================== */
+
+/* ------------------------------------------------------------- status rules (BinTrac) */
+// Days of feed = level now / eating per day, where eating per day = feed per pig per day (last 3 days) x pigs now (doForms).
+const ALERT_DAYS = 2;          // less than this: Alert (red)
+const ATTN_DAYS = 3;           // ALERT_DAYS to this: Attention (yellow); more: OK (green)
+const MAX_LB_PER_PIG = 15;     // a barn eating more than this per pig per day almost always means a wrong head count
+const ST = {
+  ok:      { label: 'OK',           col: 'var(--ok)',   tip: `More than ${ATTN_DAYS} days of feed (at today's head count and the last 3 days' feed per pig).` },
+  attn:    { label: 'Attention',    col: 'var(--warn)', tip: `${ALERT_DAYS}–${ATTN_DAYS} days of feed.` },
+  alert:   { label: 'Alert',        col: 'var(--bad)',  tip: `Less than ${ALERT_DAYS} days of feed.` },
+  empty:   { label: 'Empty',        col: 'var(--bad)',  tip: 'No feed in the bins.' },
+  nouse:   { label: 'No usage',     col: 'var(--gray)', tip: 'No feed eaten for 3 days, or doForms shows no pigs.' },
+  invalid: { label: 'Invalid data', col: 'var(--gray)', tip: 'A number is out of range: a negative head count or eating rate, a level above capacity, or an impossible feed per pig.' },
+  offline: { label: 'Offline',      col: 'var(--dark)', tip: 'The bin sensor has not reported for more than a day.' },
+};
+const ST_ORDER = ['ok', 'attn', 'alert', 'empty', 'nouse', 'invalid', 'offline'];
+const ST_RANK = { empty: 6, alert: 5, attn: 4, offline: 3, invalid: 2, nouse: 1, ok: 0 };   // worst first, for a site's icon
+
+// BinTrac's own site groups for the barns it tracked, plus the rest.
+const SITE_OF = { '21': 'Brouwer', '17': 'Corner', '3': 'Corner', '2': 'Corner', '23': 'Paulsen', '24': 'Paulsen',
+  '11': 'Schaap', '12': 'Schaap', '913': 'Schaap', '914': 'Schaap', '19': 'Yard', '18': 'Yard', '5': 'Yard',
+  '14': 'Hoogland', '15': 'Hoogland', '101': 'Raak', '102': 'Raak', '1': 'Nurseries', '20': 'Nurseries', '40': 'Nurseries', '50': 'Nurseries' };
+const SITE_ORDER = ['Brouwer', 'Corner', 'Hoogland', 'Paulsen', 'Raak', 'Schaap', 'Yard', 'Nurseries', 'Other'];
+
+const U = { group: 'site', closed: {}, histLoc: null, histDays: 30, histAvg: 3, statusK: null };
+let V = null;   // view model
+
+/* --------------------------------------------------------------------------- helpers */
+const KEEP_CAPS = new Set(['ERF', 'DW', 'AP', 'NE', 'NW', 'SE', 'SW']);
+function tc(s) {
+  return String(s || '').trim().split(/\s+/).filter((w) => w.toUpperCase() !== 'FINISHER')
+    .map((w) => KEEP_CAPS.has(w.toUpperCase()) ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
+}
+function binName(label, barn) {
+  if (BT_LABELS[label]) return BT_LABELS[label];
+  const a = String(label).split(/\s+/), b = String(barn).toLowerCase().split(/\s+/);
+  let i = 0; while (i < a.length - 1 && i < b.length && a[i].toLowerCase() === b[i]) i++;
+  return a.slice(i).join(' ').replace(/^[\s\-–:]+/, '') || String(label);
+}
+function shortTime(epoch) {
+  if (!epoch) return '—';
+  const sameDay = ctKey(epoch) === ctKey(NOW);
+  return new Date(epoch).toLocaleString('en-US', sameDay ? { timeZone: TZ, hour: 'numeric', minute: '2-digit' } : { timeZone: TZ, month: 'short', day: 'numeric', hour: 'numeric' });
+}
+const f1 = (n) => (n == null || !isFinite(n)) ? '—' : n.toFixed(1);
+const f2 = (n) => (n == null || !isFinite(n)) ? '—' : n.toFixed(2);
+const pctTxt = (n) => (n == null || !isFinite(n)) ? '—' : Math.round(n) + '%';
+
+// small bin-shaped status icon, like BinTrac's
+function icon(k, size) {
+  const s = size || 14, c = ST[k] ? ST[k].col : 'var(--gray)';
+  const body = `<path d="M3 6 Q3 2 8 2 Q13 2 13 6 V12 L8 16 L3 12 Z" fill="${k === 'empty' ? 'none' : c}" stroke="${c}" stroke-width="1.6" stroke-linejoin="round"/>`;
+  const mark = k === 'empty' ? '<path d="M5 6 L11 12 M11 6 L5 12" stroke="var(--bad)" stroke-width="1.6"/>'
+    : k === 'invalid' ? '<path d="M8 5 V10" stroke="#fff" stroke-width="1.8"/><circle cx="8" cy="12.3" r="1" fill="#fff"/>'
+    : k === 'offline' ? '<text x="8" y="12.2" text-anchor="middle" font-size="8" font-weight="700" fill="var(--card)">?</text>' : '';
+  return `<svg class="ico" width="${s}" height="${s + 2}" viewBox="0 0 16 18" aria-label="${esc(ST[k] ? ST[k].label : '')}"><title>${esc(ST[k] ? ST[k].label + ': ' + ST[k].tip : '')}</title>${body}${mark}</svg>`;
+}
+function houseIcon(k, size) {
+  const s = size || 15, c = ST[k] ? ST[k].col : 'var(--gray)';
+  return `<svg class="ico" width="${s}" height="${s}" viewBox="0 0 16 16"><title>${esc(ST[k] ? ST[k].label : '')}</title><path d="M1.5 8 L8 2 L14.5 8 V14.5 H1.5 Z" fill="${c}" stroke="${c}" stroke-width="1.2" stroke-linejoin="round"/></svg>`;
+}
+
+/* ------------------------------------------------------------------------ view model */
+function binsOf(r) {
+  const lv = r.level;
+  const sensed = lv && lv.measured && lv.bins && lv.bins.length ? lv.bins : null;
+  if (!sensed) return null;
+  const n = sensed.length, caps = r.binCaps || [];
+  const equal = caps.length >= n && caps.slice(0, n).every((c) => c === caps[0]);
+  const ownCaps = sensed.every((b) => b.cap > 0);
+  const perCap = ownCaps ? null : r.cap && (equal || n === 1) ? r.cap / n : null;
+  const rawSum = sensed.reduce((x, b) => x + Math.max(0, b.lbs), 0);
+  const scale = lv.rolled && lv.lbs > 0 && rawSum > 0 ? lv.lbs / rawSum : 1;      // same roll-forward as feed-logistics
+  return sensed.map((b) => {
+    const cap = ownCaps ? b.cap : perCap;
+    const now = Math.max(0, Math.min(cap || Infinity, Math.max(0, b.lbs) * scale));
+    return { name: binName(b.label, r.name), read: b.lbs, t: Date.parse(b.t) || lv.asOf, now, cap, pct: cap ? now / cap * 100 : null, neg: b.lbs < 0 };
+  }).sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
+}
+
+function barnStatus(r) {
+  const lv = r.level, head = r.inv ? r.inv.headNow : null, why = [];
+  if (head != null && head < 0) why.push(`doForms head count is ${fmt(head)}`);
+  if (r.rate < 0) why.push(`eating rate works out negative (${fmt(r.rate)} lb/day)`);
+  if (lv && r.cap && lv.measured && lv.raw > r.cap * 1.25) why.push(`level ${fmt(lv.raw)} lb is above the ${fmt(r.cap)} lb capacity`);
+  if (head > 0 && r.rate > 0 && r.rate / head > MAX_LB_PER_PIG) why.push(`${f2(r.rate / head)} lb per pig per day is not possible; check the head count`);
+  if (why.length) return { k: 'invalid', why: why.join('; ') };
+  if (!lv) return { k: 'offline', why: 'No bin level for this barn (no sensor and no recent mill tickets).' };
+  if (lv.stale) return { k: 'offline', why: `Last sensor reading ${ago(lv.asOf)}.` };
+  if (r.idle) return { k: 'nouse', why: head === 0 ? 'doForms shows 0 head.' : 'Almost no feed eaten for 3 days.' };
+  const emptyAt = Math.max(300, 0.02 * (r.cap || 0));
+  if (lv.lbs <= emptyAt) return { k: 'empty', why: `${fmt(lv.lbs)} lb left.` };
+  const d = r.daysLeft;
+  if (d == null) return { k: 'nouse', why: 'No eating rate.' };
+  if (d < ALERT_DAYS) return { k: 'alert', why: `${f1(d)} days of feed.` };
+  if (d <= ATTN_DAYS) return { k: 'attn', why: `${f1(d)} days of feed.` };
+  return { k: 'ok', why: `${f1(d)} days of feed.` };
+}
+
+function lastFill(r) {
+  const a = (r.tix && r.tix.arrived) || [];
+  if (!a.length) return null;
+  const x = a.reduce((p, q) => (q.t > p.t ? q : p));
+  return { t: x.t, lbs: x.lbs || x.c.lbs };
+}
+
+function buildView() {
+  const barns = M.L.map((r) => {
+    const st = barnStatus(r);
+    const head = r.inv ? r.inv.headNow : null;
+    const ok = st.k !== 'invalid';
+    const rate = ok && r.rate > 0 ? r.rate : (r.idle ? 0 : null);
+    const bins = binsOf(r);
+    if (bins) for (const b of bins) {
+      b.k = ['invalid', 'offline', 'nouse'].includes(st.k) ? st.k : (b.now <= Math.max(150, 0.02 * (b.cap || r.cap / bins.length || 0)) ? 'empty' : st.k);
+    }
+    return {
+      r, loc: r.loc, name: tc(r.name), site: SITE_OF[r.loc] || (/NURSERY/i.test(r.name) ? 'Nurseries' : 'Other'), st,
+      head, rate, ph: ok && head > 0 && r.rate > 0 ? r.rate / head : null,
+      lvl: r.level ? r.level.lbs : null, est: r.level && !r.level.measured, cap: r.cap,
+      pct: r.level && r.cap ? Math.max(0, Math.min(100, r.level.lbs / r.cap * 100)) : null,
+      days: ['ok', 'attn', 'alert', 'empty'].includes(st.k) ? r.daysLeft : null,
+      trend: r.dev && ok ? r.dev.pct : null, perHeadTrend: r.dev && r.dev.perHead,
+      last: r.level ? (r.level.measured ? r.level.asOf : null) : null,
+      bins, nBins: bins ? bins.length : (r.binCaps.length || r.foxBins.length), fill: lastFill(r),
+    };
+  });
+  const bySite = {};
+  for (const b of barns) (bySite[b.site] = bySite[b.site] || []).push(b);
+  const sites = Object.keys(bySite).sort((a, b) => SITE_ORDER.indexOf(a) - SITE_ORDER.indexOf(b) || a.localeCompare(b)).map((name) => {
+    const list = bySite[name].sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
+    return { name, barns: list, ...sumOf(list) };
+  });
+  return { barns, sites };
+}
+function sumOf(list) {
+  const valid = list.filter((b) => b.st.k !== 'invalid');
+  const lvl = list.reduce((x, b) => x + (b.lvl || 0), 0);
+  const rate = valid.reduce((x, b) => x + (b.rate > 0 ? b.rate : 0), 0);
+  const head = valid.reduce((x, b) => x + (b.head > 0 ? b.head : 0), 0);
+  const headFed = valid.filter((b) => b.rate > 0 && b.head > 0).reduce((x, b) => x + b.head, 0);
+  const rateFed = valid.filter((b) => b.rate > 0 && b.head > 0).reduce((x, b) => x + b.rate, 0);
+  const cap = list.reduce((x, b) => x + (b.cap || 0), 0);
+  const live = list.filter((b) => b.st.k !== 'nouse');      // an idle barn does not make its site look idle
+  const worst = live.length ? live.reduce((w, b) => (ST_RANK[b.st.k] > ST_RANK[w] ? b.st.k : w), 'ok') : 'nouse';
+  const counts = {}; for (const b of list) counts[b.st.k] = (counts[b.st.k] || 0) + 1;
+  return { lvl, rate, head, ph: headFed ? rateFed / headFed : null, cap, pct: cap ? lvl / cap * 100 : null, worst, counts,
+    last: Math.max(0, ...list.map((b) => b.last || 0)) || null };
+}
+
+/* --------------------------------------------------------------------------- render */
+function render() {
+  M = buildModel(D);
+  V = buildView();
+  document.getElementById('loading').style.display = 'none';
+  document.getElementById('err').innerHTML = D.errors.length ? `<div class="err">Some data failed to load: ${esc(D.errors.join('; '))}</div>` : '';
+  route();
+}
+function freshTxt() {
+  const vm = M.vendorMeta, fr = [];
+  for (const [v, name] of Object.entries(VENDORS)) if (vm[v] && vm[v].updatedAt) fr.push(`${name} ${ago(vm[v].updatedAt)}`);
+  return fr.length ? 'Sensors synced: ' + fr.join(' · ') : '';
+}
+function strip(title, back) {
+  document.getElementById('strip').innerHTML = `${back ? `<a class="back" href="${back}" aria-label="Back">‹</a>` : '<span style="width:20px"></span>'}<span class="grow">${esc(title)}</span><span class="fresh">${esc(freshTxt())}</span>`;
+}
+function route() {
+  if (!M) return;
+  const h = (location.hash || '#/').slice(1).split('/').filter(Boolean).map(decodeURIComponent);
+  const page = h[0] || '';
+  const navKey = { '': 'dash', sites: 'sites', site: 'sites', barn: 'sites', history: 'history', status: 'status' }[page] || 'dash';
+  document.querySelectorAll('#nav a').forEach((a) => a.classList.toggle('on', a.dataset.r === navKey));
+  const el = document.getElementById('view');
+  if (page === 'sites') el.innerHTML = pageSites();
+  else if (page === 'site') el.innerHTML = pageSite(h[1]);
+  else if (page === 'barn') el.innerHTML = pageBarn(h[1]);
+  else if (page === 'history') { if (h[1]) U.histLoc = h[1]; el.innerHTML = pageHistory(); }
+  else if (page === 'status') { if (h[1]) U.statusK = h[1]; el.innerHTML = pageStatus(); }
+  else el.innerHTML = pageDash();
+  bindView(el);
+}
+
+/* ---------------------------------------------------------------------- dashboard */
+function pageDash() {
+  strip('Veldhuizen Farms', null);
+  const all = sumOf(V.barns);
+  const bins = V.barns.reduce((x, b) => x + (b.nBins || 0), 0);
+  const counts = all.counts;
+  let h = `<div class="tiles">
+    <div class="tile"><h2>Totals <span class="grow"></span><span class="help" title="Pigs come from doForms Current_Inventory. Feed per day is the sum of each barn's eating rate.">?</span></h2><div class="body tot">
+      <span>Sites</span><b>${V.sites.length}</b><span>Barns</span><b>${V.barns.length}</b><span>Bins</span><b>${bins}</b>
+      <span>Pigs</span><b>${fmt(all.head)}</b><span>Feed eaten per day</span><b>${fmt(all.rate)} lb</b><span>Feed in bins</span><b>${fmt(all.lvl)} lb</b></div></div>
+    <div class="tile"><h2>Statuses <span class="grow"></span><span class="help" title="${esc(ST_ORDER.map((k) => ST[k].label + ': ' + ST[k].tip).join('\n'))}">?</span></h2><div class="body"><ul class="stl">
+      ${ST_ORDER.map((k) => `<li class="${counts[k] ? '' : 'zero'}">${icon(k, 14)} <a href="#/status/${k}">${ST[k].label}</a><span class="n">${counts[k] || 0} barn${counts[k] === 1 ? '' : 's'}</span></li>`).join('')}
+    </ul></div></div>
+  </div>`;
+  h += `<div class="tile"><h2>Bin summary <span class="grow"></span>
+      <button class="chip${U.group === 'site' ? ' on' : ''}" data-group="site" title="Group by site and barn">By site</button>
+      <button class="chip${U.group === 'status' ? ' on' : ''}" data-group="status" title="Group by status">By status</button>
+      <button class="chip" data-expand="1">Expand all</button><button class="chip" data-expand="0">Collapse</button></h2>
+    ${summaryGrid()}</div>
+    <div class="note"><b>Eats/day</b> is feed per pig per day (average of the last 3 complete days of bin-scale consumption, divided by the pigs in the barn each day from doForms) × the pigs in the barn now. <b>Lb/pig/day</b> is that per-pig figure. <b>Trend</b> compares the last 3 days' feed per pig with the 14 days before. <b>Days left</b> = feed in the bins now ÷ eats/day. Bins share the barn's eating, so days left and status are worked out per barn; a single bin shows <b>Empty</b> when it has run dry. A level with ≈ is estimated from mill tickets (no sensor).</div>`;
+  return h;
+}
+
+function gridHead() {
+  return `<thead><tr><th>Bin</th><th></th><th class="n">Level</th><th class="n">Full</th><th class="n">Eats/day</th><th class="n">Head</th><th class="n">Lb/pig/day</th><th class="n">Trend</th><th class="n">Days left</th><th>Last read</th></tr></thead>`;
+}
+function trendTxt(t) {
+  if (t == null || !isFinite(t)) return '<span class="muted">—</span>';
+  const s = (t > 0 ? '+' : '') + Math.round(t) + '%';
+  return Math.abs(t) >= S.devPct ? `<span class="${Math.abs(t) >= S.devPct * 1.75 ? 'badTxt' : 'warnTxt'}">${s}</span>` : s;
+}
+function barnRow(b, cls) {
+  const open = !U.closed['b' + b.loc];
+  const lvl = b.lvl == null ? '—' : (b.est ? '≈' : '') + fmt(b.lvl);
+  return `<tr class="barn click ${cls || ''}${open ? ' open' : ''}" data-tog="b${esc(b.loc)}">
+    <td><span class="car">${b.bins ? '▸' : ''}</span><a href="#/barn/${esc(b.loc)}">${esc(b.name)}</a>${b.r.camera ? ' <span class="muted small" title="Infrared camera sensor: consistent, but pounds can be off 10–20%">cam</span>' : ''}</td>
+    <td title="${esc(ST[b.st.k].label + ': ' + b.st.why)}">${houseIcon(b.st.k)}</td>
+    <td class="n" title="${b.est ? 'Estimated: no level sensor here' : ''}">${lvl}</td><td class="n">${pctTxt(b.pct)}</td>
+    <td class="n">${b.rate == null ? '<span class="muted">—</span>' : fmt(b.rate)}</td>
+    <td class="n">${b.head == null ? '<span class="muted">—</span>' : fmt(b.head) + (b.r.inv && b.r.inv.shared ? '<span class="muted" title="One doForms record covers both Raak barns; split by FoxPro head count">~</span>' : '')}</td>
+    <td class="n"><b>${f2(b.ph)}</b></td><td class="n">${trendTxt(b.trend)}</td>
+    <td class="n">${b.days == null ? '<span class="muted">—</span>' : f1(b.days)}</td><td class="small">${b.last ? esc(shortTime(b.last)) : (b.est ? '<span class="muted">est.</span>' : '—')}</td></tr>` +
+    (b.bins ? b.bins.map((x) => `<tr class="bin"${open ? '' : ' hidden'} data-of="b${esc(b.loc)}"><td>${esc(x.name)}</td><td title="${esc(ST[x.k].label)}">${icon(x.k)}</td>
+      <td class="n">${fmt(x.now)}${x.neg ? ' <span class="muted small" title="Sensor reads below zero">(' + fmt(x.read) + ')</span>' : ''}</td><td class="n">${pctTxt(x.pct)}</td><td></td><td></td><td></td><td></td><td></td><td class="small">${esc(shortTime(x.t))}</td></tr>`).join('') : '');
+}
+function summaryGrid() {
+  let rows = '';
+  if (U.group === 'status') {
+    for (const k of ST_ORDER) {
+      const list = V.barns.filter((b) => b.st.k === k).sort((a, b) => (a.days == null ? 99 : a.days) - (b.days == null ? 99 : b.days));
+      if (!list.length) continue;
+      const s = sumOf(list), open = !U.closed['s' + k];
+      rows += `<tbody><tr class="site${open ? ' open' : ''}" data-tog="s${k}"><td><span class="car">▸</span>${esc(ST[k].label)} <span class="muted small">(${list.length})</span></td><td>${icon(k)}</td><td class="n">${fmt(s.lvl)}</td><td class="n">${pctTxt(s.pct)}</td><td class="n">${fmt(s.rate)}</td><td class="n">${fmt(s.head)}</td><td class="n">${f2(s.ph)}</td><td></td><td></td><td></td></tr></tbody>`;
+      rows += `<tbody class="grp" data-of="s${k}"${open ? '' : ' hidden'}>` + list.map((b) => barnRow(b)).join('') + '</tbody>';
+    }
+  } else {
+    for (const s of V.sites) {
+      const open = !U.closed['s' + s.name];
+      rows += `<tbody><tr class="site${open ? ' open' : ''}" data-tog="s${esc(s.name)}"><td><span class="car">▸</span>Site: <a href="#/site/${encodeURIComponent(s.name)}">${esc(s.name)}</a></td><td title="${esc(ST[s.worst].label)}">${houseIcon(s.worst)}</td>
+        <td class="n">${fmt(s.lvl)}</td><td class="n">${pctTxt(s.pct)}</td><td class="n">${fmt(s.rate)}</td><td class="n">${fmt(s.head)}</td><td class="n">${f2(s.ph)}</td><td></td><td></td><td class="small">${s.last ? esc(shortTime(s.last)) : ''}</td></tr></tbody>`;
+      rows += `<tbody class="grp" data-of="s${esc(s.name)}"${open ? '' : ' hidden'}>` + s.barns.map((b) => barnRow(b)).join('') + '</tbody>';
+    }
+  }
+  return `<div class="tw" style="border:0;border-radius:0"><table class="sum">${gridHead()}${rows}</table></div><div class="small muted" style="padding:6px 12px">All weights in pounds.</div>`;
+}
+
+/* -------------------------------------------------------------------- sites / site */
+function badgeList(counts) {
+  return ['attn', 'alert', 'empty', 'invalid', 'offline'].filter((k) => counts[k]).map((k) => `<span title="${esc(ST[k].label)}">${icon(k, 13)} ${counts[k]}</span>`).join('');
+}
+function pageSites() {
+  strip('Veldhuizen Farms', '#/');
+  return `<div class="list">${V.sites.map((s) => `<a class="row" href="#/site/${encodeURIComponent(s.name)}">${houseIcon(s.worst, 16)} ${esc(s.name)} <span class="muted small" style="font-weight:400">${s.barns.length} barn${s.barns.length === 1 ? '' : 's'} · ${fmt(s.head)} pigs</span><span class="badges">${badgeList(s.counts)}</span><span class="chev">›</span></a>`).join('')}</div>`;
+}
+function pageSite(name) {
+  const s = V.sites.find((x) => x.name === name);
+  if (!s) { strip('Site not found', '#/sites'); return '<div class="note">That site is not in the data. <a href="#/sites">All sites</a></div>'; }
+  strip(s.name, '#/sites');
+  const i = V.sites.indexOf(s), prev = V.sites[(i - 1 + V.sites.length) % V.sites.length], next = V.sites[(i + 1) % V.sites.length];
+  let h = `<div class="bar small"><a href="#/site/${encodeURIComponent(prev.name)}">‹ ${esc(prev.name)}</a><span class="grow"></span><a href="#/site/${encodeURIComponent(next.name)}">${esc(next.name)} ›</a></div>`;
+  h += `<div class="tw"><table><thead><tr><th>Barn</th><th></th><th class="n">Days left</th><th class="n">Eats/day</th><th class="n">Head</th><th class="n">Lb/pig/day</th><th class="n">Level</th><th class="n">Bins</th><th class="n">Full</th><th class="n">Cap</th><th class="n">Last fill</th><th>Fill date</th></tr></thead><tbody>`;
+  for (const b of s.barns) {
+    h += `<tr class="barn click" data-go="#/barn/${esc(b.loc)}"><td><a href="#/barn/${esc(b.loc)}">${esc(b.name)}</a></td><td title="${esc(ST[b.st.k].label + ': ' + b.st.why)}">${houseIcon(b.st.k)}</td>
+      <td class="n">${b.days == null ? '—' : f1(b.days)}</td><td class="n">${b.rate == null ? '—' : fmt(b.rate)}</td><td class="n">${b.head == null ? '—' : fmt(b.head)}</td><td class="n"><b>${f2(b.ph)}</b></td>
+      <td class="n">${b.lvl == null ? '—' : (b.est ? '≈' : '') + fmt(b.lvl)}</td><td class="n">${b.nBins || '—'}</td><td class="n">${pctTxt(b.pct)}</td><td class="n">${fmt(b.cap)}</td>
+      <td class="n">${b.fill ? fmt(b.fill.lbs) : '—'}</td><td>${b.fill ? esc(fmtDay(ctKey(b.fill.t)).replace(/^\w+, /, '')) : '—'}</td></tr>`;
+  }
+  h += `<tr class="site"><td>Total</td><td>${houseIcon(s.worst)}</td><td></td><td class="n">${fmt(s.rate)}</td><td class="n">${fmt(s.head)}</td><td class="n">${f2(s.ph)}</td><td class="n">${fmt(s.lvl)}</td><td></td><td class="n">${pctTxt(s.pct)}</td><td class="n">${fmt(s.cap)}</td><td></td><td></td></tr>`;
+  return h + `</tbody></table></div><div class="note">Click a barn for its bins and charts. <b>Last fill</b> is the most recent mill ticket that reached the barn's bins.</div>`;
+}
+
+/* ------------------------------------------------------------------------------ barn */
+function siloSvg(pct, k) {
+  const p = pct == null ? 0 : Math.max(0, Math.min(100, pct)), rings = 10, c = ST[k] ? ST[k].col : 'var(--gray)';
+  const top = 18, h = 70, filled = Math.round(rings * p / 100);
+  let g = `<path d="M10 ${top} Q10 6 40 4 Q70 6 70 ${top} Z" fill="var(--chip)" stroke="var(--muted)" stroke-width="1.2"/>`;
+  for (let i = 0; i < rings; i++) {
+    const y = top + h - (i + 1) * (h / rings);
+    g += `<rect x="10" y="${y.toFixed(1)}" width="60" height="${(h / rings - 1.2).toFixed(1)}" fill="${i < filled ? c : 'var(--card)'}" stroke="var(--muted)" stroke-width=".8"/>`;
+  }
+  g += `<path d="M10 ${top + h} L32 ${top + h + 20} H48 L70 ${top + h} Z" fill="${p > 0 ? c : 'var(--card)'}" stroke="var(--muted)" stroke-width="1.2" opacity="${p > 0 ? 0.55 : 1}"/>`;
+  g += `<path d="M14 ${top + h} V${top + h + 26} M66 ${top + h} V${top + h + 26}" stroke="var(--muted)" stroke-width="2"/>`;
+  return `<svg width="80" height="${top + h + 28}" viewBox="0 0 80 ${top + h + 28}" role="img" aria-label="${Math.round(p)}% full">${g}</svg>`;
+}
+function pageBarn(loc) {
+  const b = V.barns.find((x) => x.loc === loc);
+  if (!b) { strip('Barn not found', '#/sites'); return '<div class="note">That barn is not in the data. <a href="#/sites">All sites</a></div>'; }
+  strip(b.name, '#/site/' + encodeURIComponent(b.site));
+  const site = V.sites.find((s) => s.name === b.site), i = site.barns.indexOf(b);
+  const prev = site.barns[(i - 1 + site.barns.length) % site.barns.length], next = site.barns[(i + 1) % site.barns.length];
+  const r = b.r, m = r.inv;
+  let h = site.barns.length > 1 ? `<div class="bar small"><a href="#/barn/${esc(prev.loc)}">‹ ${esc(prev.name)}</a><span class="grow"></span><a href="#/barn/${esc(next.loc)}">${esc(next.name)} ›</a></div>` : '';
+  h += `<div class="card" style="padding-bottom:6px">${b.st.k !== 'ok' ? `<div style="text-align:center;margin-bottom:4px">${houseIcon(b.st.k, 16)} <b>${esc(ST[b.st.k].label)}</b> <span class="muted small">— ${esc(b.st.why)}</span></div>` : ''}`;
+  if (b.bins) h += `<div class="silos">${b.bins.map((x) => `<div class="silo"><div class="nm" title="${esc(x.name)}">${esc(x.name)}</div>${siloSvg(x.pct, x.k)}<div class="dt">${pctTxt(x.pct)} · ${fmt(x.now)} lb<br>${esc(shortTime(x.t))}</div></div>`).join('')}</div>`;
+  else h += `<div class="silos"><div class="silo" style="width:140px"><div class="nm">All bins${b.est ? ' (estimated)' : ''}</div>${siloSvg(b.pct, b.st.k)}<div class="dt">${pctTxt(b.pct)} · ${b.lvl == null ? '—' : (b.est ? '≈' : '') + fmt(b.lvl)} lb<br>${b.est ? 'no level sensor' : esc(shortTime(b.last))}</div></div></div>`;
+  h += '</div>';
+  // per-pig panel
+  const placed = m && m.rec.Starting_Inventory ? m.rec.Starting_Inventory * m.share : null;
+  const start = m && m.rec.Start_Date ? Date.parse(String(m.rec.Start_Date).slice(0, 10) + 'T12:00:00Z') : null;
+  const dof = start && isFinite(start) ? Math.floor((NOW - start) / DAY) : null;
+  h += `<div class="kv">
+    <div><b>${b.days == null ? '—' : f1(b.days)}</b><span>days of feed left</span></div>
+    <div><b>${b.rate == null ? '—' : fmt(b.rate)}</b><span>lb eaten per day (forecast)</span></div>
+    <div><b>${b.head == null ? '—' : fmt(b.head)}</b><span>pigs now (doForms)${placed ? ` · ${fmt(placed)} placed` : ''}</span></div>
+    <div><b>${f2(b.ph)}</b><span>lb per pig per day (last 3 days)</span></div>
+    <div><b>${m && m.phBase != null && b.st.k !== 'invalid' ? f2(m.phBase) : '—'}</b><span>lb per pig per day, normal (prior 14 days)</span></div>
+    <div><b>${dof != null && dof >= 0 ? dof : '—'}</b><span>days on feed${m && m.rec.GroupID ? ` · group ${esc(m.rec.GroupID)}` : ''}</span></div>
+  </div>`;
+  // bin grid
+  h += `<div class="tw" style="margin-top:12px"><table><thead><tr><th>Bin</th><th></th><th class="n">Full</th><th class="n">Level</th><th class="n">Cap</th><th>Last read</th></tr></thead><tbody>`;
+  if (b.bins) for (const x of b.bins) h += `<tr><td><b>${esc(x.name)}</b></td><td>${icon(x.k)}</td><td class="n">${pctTxt(x.pct)}</td><td class="n">${fmt(x.now)}</td><td class="n">${fmt(x.cap)}</td><td class="small">${esc(shortTime(x.t))}</td></tr>`;
+  else h += `<tr><td colspan="6" class="small muted">No per-bin readings for this barn. Bins on file: ${r.foxBins.map((x) => esc(x.name) + ' (' + fmt(x.cap) + ' lb)').join(', ') || 'none'}.</td></tr>`;
+  h += `<tr class="site"><td>Total</td><td>${houseIcon(b.st.k)}</td><td class="n">${pctTxt(b.pct)}</td><td class="n">${b.lvl == null ? '—' : (b.est ? '≈' : '') + fmt(b.lvl)}</td><td class="n">${fmt(b.cap)}</td><td class="small">${b.last ? esc(shortTime(b.last)) : ''}</td></tr></tbody></table></div>`;
+  // 7-day charts
+  if (r.cons) {
+    const ser = seriesOf(b, 7, 3);
+    h += `<div class="charts2" style="margin-top:12px">
+      <div class="card chart"><h3>Feed eaten, last 7 days <span class="muted small">lb per day</span></h3>${barChart(ser, 'used', { color: 'var(--s1)', del: true })}</div>
+      <div class="card chart"><h3>Feed per pig per day, last 7 days <span class="muted small">lb</span></h3>${lineChart(ser, 'pp', { color: 'var(--s2)', dec: 2 })}</div></div>`;
+  }
+  h += `<div class="bar"><a class="chip" href="#/history/${esc(b.loc)}">History graph ›</a></div>`;
+  if (r.camera) h += `<div class="note">This barn's levels come from an infrared camera (BarnTools): reliable for seeing a fill, but pounds can be off 10–20%.</div>`;
+  return h;
+}
+
+/* --------------------------------------------------------------------- history graph */
+function seriesOf(b, N, A) {
+  const r = b.r, c = r.cons, m = r.inv;
+  if (!c) return [];
+  const delBy = {};
+  for (const cl of r.clusters) { const k = ctKey(cl.stop); delBy[k] = (delBy[k] || 0) + cl.lbs; }
+  const out = [];
+  for (let i = N - 1; i >= 0; i--) {
+    const key = addDays(c.lastComplete, -i), v = c.at(i);
+    const used = v === undefined ? null : v;
+    const head = m ? m.headDay(key) : null;
+    out.push({ key, used, head, pp: used != null && head > 0 ? used / head : null, del: delBy[key] || 0 });
+  }
+  // A-day rolling averages (feed eaten, and feed per pig = sum eaten / sum pig-days)
+  out.forEach((d, j) => {
+    const w = out.slice(Math.max(0, j - A + 1), j + 1).filter((x) => x.used != null);
+    d.usedAvg = w.length === Math.min(A, j + 1) && w.length ? mean(w.map((x) => x.used)) : null;
+    const hs = w.reduce((x, y) => x + (y.head > 0 ? y.head : 0), 0);
+    d.ppAvg = d.usedAvg != null && hs > 0 ? w.reduce((x, y) => x + y.used, 0) / hs : null;
+  });
+  return out;
+}
+function niceMax(v) {
+  if (!(v > 0)) return { max: 1, step: 0.25 };
+  const raw = v / 4, mag = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / mag;
+  const step = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * mag;
+  return { max: Math.ceil(v / step - 1e-9) * step, step };
+}
+function axes(W, H, ml, mr, mt, mb, days, sc, dec) {
+  const y0 = H - mb, n = days.length, band = (W - ml - mr) / n;
+  const X = (i) => ml + band * (i + 0.5), Y = (v) => mt + (y0 - mt) * (1 - v / sc.max);
+  let g = '';
+  for (let v = 0; v <= sc.max + 1e-9; v += sc.step) g += `<line x1="${ml}" x2="${W - mr}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="var(--grid)"/><text x="${ml - 6}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end" class="ax">${dec ? v.toFixed(v < 10 ? 1 : 0) : (v >= 1000 ? (v / 1000).toFixed(v % 1000 ? 1 : 0) + 'k' : v)}</text>`;
+  const step = Math.max(1, Math.ceil(n / 8));
+  for (let i = 0; i < n; i++) if ((n - 1 - i) % step === 0) g += `<text x="${X(i).toFixed(1)}" y="${H - 6}" text-anchor="middle" class="ax">${esc(shortDay(days[i].key))}</text>`;
+  return { g, X, Y, y0, band };
+}
+function barChart(days, key, o) {
+  const W = 640, H = o.H || 220, ml = 44, mr = 10, mt = 10, mb = 22;
+  const vals = days.map((d) => d[key] || 0).concat(o.del ? days.map((d) => d.del) : [], o.avg ? days.map((d) => d[o.avg] || 0) : []);
+  const sc = niceMax(Math.max(...vals, 1) * 1.05), A = axes(W, H, ml, mr, mt, mb, days, sc, false);
+  let g = A.g;
+  const bw = Math.max(2, Math.min(34, A.band * (o.del ? 0.38 : 0.62)));
+  days.forEach((d, i) => {
+    const x = o.del ? A.X(i) - bw - 1 : A.X(i) - bw / 2;
+    if (d[key] > 0) g += `<rect x="${x.toFixed(1)}" y="${A.Y(d[key]).toFixed(1)}" width="${bw.toFixed(1)}" height="${(A.y0 - A.Y(d[key])).toFixed(1)}" rx="2" fill="${o.color}"><title>${esc(fmtDay(d.key))}: ${fmt(d[key])} lb eaten${d.head > 0 ? ` (${fmt(d.head)} pigs)` : ''}</title></rect>`;
+    if (o.del && d.del > 0) g += `<rect x="${(A.X(i) + 1).toFixed(1)}" y="${A.Y(d.del).toFixed(1)}" width="${bw.toFixed(1)}" height="${(A.y0 - A.Y(d.del)).toFixed(1)}" rx="2" fill="var(--muted)" opacity=".45"><title>${esc(fmtDay(d.key))}: ${fmt(d.del)} lb mixed at the mill</title></rect>`;
+  });
+  if (o.avg) g += polyline(days, o.avg, A, 'var(--ink)', true);
+  const legend = `<div class="legend"><span><i class="sw" style="background:${o.color}"></i>Eaten (bin scales)</span>${o.del ? '<span><i class="sw" style="background:var(--muted);opacity:.45"></i>Mixed at the mill (tickets)</span>' : ''}${o.avg ? `<span><i class="sw ln" style="background:var(--ink)"></i>${esc(o.avgLabel)}</span>` : ''}</div>`;
+  return legend + `<svg viewBox="0 0 ${W} ${H}" role="img">${g}</svg>`;
+}
+function polyline(days, key, A, color, dashed) {
+  let seg = [], out = '';
+  const flush = () => { if (seg.length > 1) out += `<polyline points="${seg.join(' ')}" fill="none" stroke="${color}" stroke-width="2" ${dashed ? 'stroke-dasharray="5 4"' : ''} stroke-linejoin="round"/>`; else if (seg.length === 1) { const [x, y] = seg[0].split(','); out += `<circle cx="${x}" cy="${y}" r="2.5" fill="${color}"/>`; } seg = []; };
+  days.forEach((d, i) => { if (d[key] == null) flush(); else seg.push(`${A.X(i).toFixed(1)},${A.Y(d[key]).toFixed(1)}`); });
+  flush();
+  return out;
+}
+function lineChart(days, key, o) {
+  const W = 640, H = o.H || 220, ml = 44, mr = 10, mt = 10, mb = 22;
+  const vals = days.map((d) => d[key]).concat(o.avg ? days.map((d) => d[o.avg]) : []).filter((v) => v != null && isFinite(v));
+  const sc = niceMax(Math.max(...vals, o.dec ? 0.5 : 1) * 1.12), A = axes(W, H, ml, mr, mt, mb, days, sc, !!o.dec);
+  let g = A.g + polyline(days, key, A, o.color, false);
+  days.forEach((d, i) => { if (d[key] != null) g += `<circle cx="${A.X(i).toFixed(1)}" cy="${A.Y(d[key]).toFixed(1)}" r="${days.length > 40 ? 1.5 : 3}" fill="${o.color}"><title>${esc(fmtDay(d.key))}: ${o.dec ? d[key].toFixed(o.dec) : fmt(d[key])}${o.unit || ''}</title></circle>`; });
+  if (o.avg) g += polyline(days, o.avg, A, 'var(--ink)', true);
+  if (days.length <= 10) days.forEach((d, i) => { if (d[key] != null) g += `<text x="${A.X(i).toFixed(1)}" y="${(A.Y(d[key]) - 8).toFixed(1)}" text-anchor="middle" class="lab">${o.dec ? d[key].toFixed(o.dec) : fmt(d[key])}</text>`; });
+  const legend = o.avg ? `<div class="legend"><span><i class="sw ln" style="background:${o.color}"></i>${esc(o.label || 'Daily')}</span><span><i class="sw ln" style="background:var(--ink)"></i>${esc(o.avgLabel)}</span></div>` : '';
+  return legend + `<svg viewBox="0 0 ${W} ${H}" role="img">${g}</svg>`;
+}
+const HIST_DAYS = [15, 30, 45, 60, 75, 90, 105, 120];
+function pageHistory() {
+  strip('History graph', '#/');
+  const opts = V.barns.filter((b) => b.r.cons).sort((a, b) => (SITE_ORDER.indexOf(a.site) - SITE_ORDER.indexOf(b.site)) || a.name.localeCompare(b.name, 'en', { numeric: true }));
+  if (!opts.length) return '<div class="note">No consumption data loaded.</div>';
+  if (!opts.some((b) => b.loc === U.histLoc)) U.histLoc = opts[0].loc;
+  const b = opts.find((x) => x.loc === U.histLoc), N = U.histDays, A = U.histAvg;
+  const ser = seriesOf(b, N, A);
+  const has = ser.filter((d) => d.used != null);
+  const tot = has.reduce((x, d) => x + d.used, 0), pd = has.reduce((x, d) => x + (d.head > 0 ? d.head : 0), 0);
+  let h = `<div class="bar">
+    <label class="f">Barn <select id="hLoc">${opts.map((x) => `<option value="${esc(x.loc)}"${x.loc === b.loc ? ' selected' : ''}>${esc(x.site + ' / ' + x.name)}</option>`).join('')}</select></label>
+    <label class="f"><select id="hDays">${HIST_DAYS.map((n) => `<option value="${n}"${n === N ? ' selected' : ''}>Days to graph: ${n}</option>`).join('')}</select></label>
+    <label class="f"><select id="hAvg">${[2, 3, 4, 5, 6, 7].map((n) => `<option value="${n}"${n === A ? ' selected' : ''}>${n} day average usage</option>`).join('')}</select></label></div>`;
+  h += `<div class="kv"><div><b>${fmt(has.length ? tot / has.length : null)}</b><span>lb eaten per day, average</span></div><div><b>${pd > 0 ? f2(tot / pd) : '—'}</b><span>lb per pig per day, average</span></div><div><b>${fmt(b.head)}</b><span>pigs now</span></div><div><b>${fmt(ser.reduce((x, d) => x + d.del, 0))}</b><span>lb mixed at the mill, ${N} days</span></div></div>`;
+  h += `<div class="card chart"><h3>${esc(b.site + ' : ' + b.name)} — feed eaten per day <span class="muted small">lb</span></h3>${barChart(ser, 'used', { color: 'var(--s1)', del: true, avg: 'usedAvg', avgLabel: A + '-day average eaten', H: 260 })}</div>`;
+  h += `<div class="card chart"><h3>Feed per pig per day <span class="muted small">lb per head</span></h3>${lineChart(ser, 'pp', { color: 'var(--s2)', dec: 2, unit: ' lb/pig', avg: 'ppAvg', label: 'Daily', avgLabel: A + '-day average', H: 240 })}</div>`;
+  h += `<div class="card chart"><h3>Pigs in the barn <span class="muted small">doForms head count</span></h3>${lineChart(ser, 'head', { color: 'var(--accent)', unit: ' pigs', H: 180 })}</div>`;
+  h += `<details><summary>View as table</summary><div class="tw"><table><thead><tr><th>Day</th><th class="n">Eaten (lb)</th><th class="n">${A}-day avg</th><th class="n">Pigs</th><th class="n">Lb/pig</th><th class="n">${A}-day avg lb/pig</th><th class="n">Mixed at mill</th></tr></thead><tbody>${ser.slice().reverse().map((d) => `<tr><td>${esc(fmtDay(d.key))}</td><td class="n">${fmt(d.used)}</td><td class="n">${fmt(d.usedAvg)}</td><td class="n">${fmt(d.head)}</td><td class="n">${f2(d.pp)}</td><td class="n">${f2(d.ppAvg)}</td><td class="n">${d.del ? fmt(d.del) : '—'}</td></tr>`).join('')}</tbody></table></div></details>`;
+  h += `<div class="note">Days are vendor days (7 pm–7 pm Central), ending with the last complete day. <b>Feed per pig</b> divides each day's feed by the pigs in the barn that day, from the doForms history, so sales and deaths are taken into account. The average lines cover the chosen number of days. Bin-level history is not shown because the data routes only give the latest level.</div>`;
+  return h;
+}
+
+/* --------------------------------------------------------------------- status report */
+function pageStatus() {
+  strip('Status report', '#/');
+  const counts = sumOf(V.barns).counts;
+  if (!U.statusK || !ST[U.statusK]) U.statusK = ['alert', 'empty', 'invalid', 'offline', 'attn', 'nouse'].find((k) => counts[k]) || 'ok';
+  const k = U.statusK;
+  const list = V.barns.filter((b) => b.st.k === k).sort((a, b) => (SITE_ORDER.indexOf(a.site) - SITE_ORDER.indexOf(b.site)) || a.name.localeCompare(b.name, 'en', { numeric: true }));
+  let h = `<div class="bar">${ST_ORDER.map((x) => `<a class="chip${x === k ? ' on' : ''}" href="#/status/${x}">${icon(x, 12)} ${ST[x].label} (${counts[x] || 0})</a>`).join('')}<span class="grow"></span><button class="chip" id="csv">Export to CSV</button></div>`;
+  h += `<div class="small muted" style="margin:4px 2px 8px">${icon(k, 13)} <b>${esc(ST[k].label)}</b>: ${esc(ST[k].tip)}</div>`;
+  if (!list.length) return h + `<div class="note">No barns are ${esc(ST[k].label)} right now.</div>`;
+  const why = ['empty', 'nouse', 'invalid', 'offline'].includes(k);
+  h += `<div class="tw"><table><thead><tr><th></th><th>Site</th><th>Barn</th><th>Bins</th><th class="n">Level</th><th class="n">Days left</th><th class="n">Eats/day</th><th class="n">Head</th><th class="n">Lb/pig/day</th><th>Last read</th>${why ? '<th>Why</th>' : ''}</tr></thead><tbody>`;
+  for (const b of list) {
+    h += `<tr><td>${icon(b.st.k)}</td><td>${esc(b.site)}</td><td><a href="#/barn/${esc(b.loc)}"><b>${esc(b.name)}</b></a></td>
+      <td class="small">${b.bins ? b.bins.map((x) => `${esc(x.name)} ${fmt(x.now)}`).join(' · ') : '<span class="muted">barn total only</span>'}</td>
+      <td class="n">${b.lvl == null ? '—' : (b.est ? '≈' : '') + fmt(b.lvl)}</td><td class="n">${b.days == null ? '—' : f1(b.days)}</td><td class="n">${b.rate == null ? '—' : fmt(b.rate)}</td>
+      <td class="n">${b.head == null ? '—' : fmt(b.head)}</td><td class="n">${f2(b.ph)}</td><td class="small">${b.last ? esc(shortTime(b.last)) : '—'}</td>${why ? `<td class="small muted" style="white-space:normal;min-width:180px">${esc(b.st.why)}</td>` : ''}</tr>`;
+  }
+  const s = sumOf(list);
+  h += `<tr class="site"><td></td><td>Total</td><td>${list.length} barn${list.length === 1 ? '' : 's'}</td><td></td><td class="n">${fmt(s.lvl)}</td><td></td><td class="n">${fmt(s.rate)}</td><td class="n">${fmt(s.head)}</td><td class="n">${f2(s.ph)}</td><td></td>${why ? '<td></td>' : ''}</tr>`;
+  return h + '</tbody></table></div>';
+}
+function exportCsv() {
+  const q = (v) => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const rows = [['Status', 'Site', 'Barn', 'Bin', 'Level lb', 'Full %', 'Days left', 'Eats per day lb', 'Head', 'Lb per pig per day', 'Last read', 'Why']];
+  for (const b of V.barns) {
+    rows.push([ST[b.st.k].label, b.site, b.name, '(barn)', b.lvl == null ? '' : Math.round(b.lvl), b.pct == null ? '' : Math.round(b.pct), b.days == null ? '' : b.days.toFixed(1), b.rate == null ? '' : Math.round(b.rate), b.head == null ? '' : Math.round(b.head), b.ph == null ? '' : b.ph.toFixed(2), b.last ? new Date(b.last).toLocaleString('en-US', { timeZone: TZ }) : '', b.st.why]);
+    for (const x of b.bins || []) rows.push([ST[x.k].label, b.site, b.name, x.name, Math.round(x.now), x.pct == null ? '' : Math.round(x.pct), '', '', '', '', new Date(x.t).toLocaleString('en-US', { timeZone: TZ }), '']);
+  }
+  const blob = new Blob([rows.map((r) => r.map(q).join(',')).join('\r\n')], { type: 'text/csv' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `bin-status-${ctKey(NOW)}.csv`; document.body.appendChild(a); a.click(); a.remove();
+}
+
+/* -------------------------------------------------------------------------- events */
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const shortDay = (key) => MON[+key.slice(5, 7) - 1] + ' ' + (+key.slice(8, 10));
+function bindView(el) {
+  el.querySelectorAll('[data-group]').forEach((x) => x.onclick = () => { U.group = x.dataset.group; route(); });
+  el.querySelectorAll('[data-expand]').forEach((x) => x.onclick = () => {
+    const open = x.dataset.expand === '1';
+    U.closed = {};
+    if (!open) { for (const s of V.sites) U.closed['s' + s.name] = 1; for (const k of ST_ORDER) U.closed['s' + k] = 1; for (const b of V.barns) U.closed['b' + b.loc] = 1; }
+    route();
+  });
+  el.querySelectorAll('tr[data-tog]').forEach((tr) => tr.onclick = (e) => {
+    if (e.target.closest('a')) return;
+    const k = tr.dataset.tog, open = !!U.closed[k];
+    if (open) delete U.closed[k]; else U.closed[k] = 1;
+    tr.classList.toggle('open', open);
+    el.querySelectorAll(`[data-of="${CSS.escape(k)}"]`).forEach((x) => { if (open) x.removeAttribute('hidden'); else x.setAttribute('hidden', ''); });
+  });
+  el.querySelectorAll('tr[data-go]').forEach((tr) => tr.onclick = (e) => { if (!e.target.closest('a')) location.hash = tr.dataset.go; });
+  const hl = el.querySelector('#hLoc'); if (hl) hl.onchange = (e) => { U.histLoc = e.target.value; location.hash = '#/history/' + encodeURIComponent(U.histLoc); };
+  const hd = el.querySelector('#hDays'); if (hd) hd.onchange = (e) => { U.histDays = +e.target.value; route(); };
+  const ha = el.querySelector('#hAvg'); if (ha) ha.onchange = (e) => { U.histAvg = +e.target.value; route(); };
+  const cv = el.querySelector('#csv'); if (cv) cv.onclick = exportCsv;
+}
+
+/* ------------------------------------------------------------------- load / refresh */
+async function load() {
+  document.getElementById('loading').style.display = 'block';
+  NOW = Date.now();
+  D = await loadAll();
+  lastLoad = Date.now();
+  render();
+}
+const AUTO_MS = 5 * 60 * 1000;
+let lastLoad = Date.now(), autoBusy = false;
+async function autoRefresh() {
+  if (autoBusy || document.hidden || Date.now() - lastLoad < AUTO_MS - 5000) return;
+  autoBusy = true;
+  try {
+    const nd = await loadAll();
+    if (nd && nd.errors.length === 0 && (nd.bins || []).length) { D = nd; NOW = Date.now(); lastLoad = Date.now(); render(); }
+  } catch (e) { /* keep the last good data on screen */ }
+  autoBusy = false;
+}
+async function init() {
+  window.addEventListener('hashchange', route);
+  await load();
+  setInterval(autoRefresh, 60 * 1000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) autoRefresh(); });
+}
+window.FeedBins = { init, load, render, route, _model() { return M; }, _view() { return V; }, U };
+if (!window.__FB_NO_AUTO) init();
+})();
+</script>
+</body>
+</html>
