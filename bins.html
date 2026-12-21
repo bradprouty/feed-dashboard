@@ -104,6 +104,12 @@
     table.sum td:first-child { white-space:normal; min-width:78px; } table.sum th { font-size:11px; }
     tr.barn td:first-child { padding-left:12px; } tr.bin td:first-child { padding-left:24px; }
   }
+    /* Keep Bin summary column headings visible while scrolling */
+  @media (max-width:640px), (min-width:880px) {
+    .tile:has(table.sum), .tw:has(table.sum) { overflow:visible; }
+    table.sum th { top:54px; z-index:5; box-shadow:0 1px 0 var(--line); }
+  }
+  @media (max-width:640px) { table.sum th { top:83px; } }
 </style>
 </head>
 <body>
