@@ -249,7 +249,7 @@ async function loadAll() {
 // Sales are entered in doForms the day the pigs ship, so Current_Inventory is today's head count.
 // api/inventory-data also keeps a timestamped history of every change, which gives the head count
 // on each past day. Feed per day = (feed per head per day) x (head that day), so a sale lowers the
-// forecast at once instead of waiting for the average to catch up. The scale rate uses the last 3 complete days, so it follows a sale or a change in eating quickly.
+// forecast at once instead of waiting for the average to catch up. The scale rate uses the last 3 normal days (no delivery days or scale errors), so it follows a sale or a change in eating quickly.
 const normS = (s) => String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]/g, '');
 const wordsOf = (s) => new Set(String(s == null ? '' : s).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
 function matchInventory(d, locName) {
@@ -326,6 +326,44 @@ function scaleBarntools(bt, capOf, info) {
     if (bt.byLocation && bt.byLocation[loc]) out.byLocation[loc] = Object.fromEntries(Object.entries(bt.byLocation[loc]).map(([k, x]) => [k, x * f]));
   }
   for (const [loc, L] of Object.entries(bt.levelByLocation)) if (!out.levelByLocation[loc]) out.levelByLocation[loc] = L;
+  return out;
+}
+
+/* -------------------------------------------- delivery days and scale errors */
+// A bin only reports its weight. While it is being filled, what the pigs eat is hidden inside the rise, so a delivery day's
+// "eaten" total comes out low. Those days, and scale errors, are left out of every eating rate (Eats/day, trend, days left).
+//   mark 'fill'   feed was delivered (or a fill that ended within FILL_EDGE_H of the next feed day, which began on this one)
+//   mark 'scale'  the weight fell and came back without a mill ticket: a scale error, not eating and not a delivery
+const FILL_EDGE_H = 2, TICKET_H = 48;
+const RATE_LOOK = 10;                    // the "last 3 normal days" must be within this many days
+const RATE_DAYS_KEPT = 150;
+const ticketWindow = (loc) => { const g = routeGroupOf(loc); return (g ? g.maxSitH : TICKET_H) * HOUR; };   // Schaap loads can sit on the trailer for days
+// one entry per feed day, newest first (index = days before lastComplete)
+function feedDays(loc, d, clusters, at, lastComplete) {
+  const E = eventsFor(loc, d), days = {}, win = ticketWindow(loc);
+  const ev = (E ? E.ev : []).map((e) => ({ t: e.t, lbs: e.lbs, bin: e.bin, daily: !!e.daily, key: e.date || utcKey(e.t) })).sort((x, y) => x.t - y.t);
+  for (const e of ev) (days[e.key] = days[e.key] || []).push(e);
+  // is there enough ticketed feed around this rise that the other rises do not already explain?
+  const supported = (e) => {
+    const near = (t) => t >= e.t - win && t <= e.t + HOUR;
+    const tick = clusters.filter((c) => near(c.stop)).reduce((x, c) => x + c.lbs, 0);
+    return tick - ev.filter((o) => o !== e && near(o.t)).reduce((x, o) => x + o.lbs, 0) >= 0.5 * e.lbs;
+  };
+  const out = [];
+  for (let i = 0; i < RATE_DAYS_KEPT; i++) {
+    const key = addDays(lastComplete, -i), nk = addDays(key, 1), fills = (days[key] || []).slice();
+    const edge = (days[nk] || []).some((e) => !e.daily && e.t - Date.parse(nk + 'T00:00:00Z') < FILL_EDGE_H * HOUR);
+    out.push({ key, used: at(i), fills, error: null, mark: fills.length || edge ? 'fill' : '' });
+  }
+  const med = (a) => { a = a.slice().sort((x, y) => x - y); return a.length ? a[Math.floor(a.length / 2)] : null; };
+  out.forEach((x, j) => {
+    if (!x.fills.length || !x.used) return;
+    const normal = med(out.slice(Math.max(0, j - 7), j + 8).filter((y) => !y.mark && y.used > 0).map((y) => y.used));
+    if (!(normal > 0) || x.used < 1.5 * normal) return;
+    const off = (e) => Math.abs(x.used - e.lbs - normal);
+    const hit = x.fills.filter((e) => off(e) < 0.3 * normal && !supported(e)).sort((p, q) => off(p) - off(q))[0];
+    if (hit) { x.error = hit; x.fills = x.fills.filter((e) => e !== hit); x.mark = 'scale'; }
+  });
   return out;
 }
 
@@ -411,10 +449,21 @@ function buildModel(d) {
       const val = (key) => (key < first ? undefined : (v.series[key] || 0));
       const at = (i) => val(addDays(lastComplete, -i));
       const days = (from, to) => { const o = []; for (let i = from; i <= to; i++) { const x = at(i); if (x !== undefined) o.push(x); } return o; };
-      const last7 = days(0, 6), recent3 = days(0, 2), base = days(3, 16);
-      const spark = []; for (let i = 6; i >= 0; i--) spark.push(at(i) == null ? 0 : at(i));
+      // eating rates use normal days only: no delivery days, no scale errors (see feedDays)
+      const feed = feedDays(loc, d, cl, at, lastComplete);
+      const adj = (i) => { const x = at(i); return x !== undefined && feed[i] && feed[i].error ? Math.max(0, x - feed[i].error.lbs) : x; };   // scale error taken back out
+      const normalIdx = (from, to) => { const o = []; for (let i = from; i <= to; i++) if (at(i) !== undefined && !feed[i].mark) o.push(i); return o; };
+      const range = (from, to) => { const o = []; for (let i = from; i <= to; i++) if (at(i) !== undefined) o.push(i); return o; };
+      let i3 = normalIdx(0, RATE_LOOK - 1).slice(0, 3); if (i3.length < 2) i3 = range(0, 2);          // too few normal days: use the plain last 3
+      let i7 = normalIdx(0, 6); if (!i7.length) i7 = range(0, 6);
+      const b0 = i3.length ? i3[i3.length - 1] + 1 : 3;
+      let iB = normalIdx(b0, b0 + 13); if (iB.length < 7) iB = normalIdx(b0, b0 + 27).slice(0, 7);    // the 14 days before; further back if deliveries leave too few
+      if (iB.length < 7) iB = range(b0, b0 + 13);
+      const pick = (idx) => idx.map(adj), last7 = pick(i7), recent3 = pick(i3), base = pick(iB);
+      const spark = []; for (let i = 6; i >= 0; i--) { let k = i; while (k < i + 7 && feed[k].mark) k++; const x = feed[k].mark ? adj(i) : at(k); spark.push(x == null ? 0 : x); }   // skipped days carry the last normal day
       row.cons = {
         lastComplete, rate7: mean(last7), rate3: mean(recent3), recent3: mean(recent3), baseMean: mean(base), baseSd: sd(base), baseN: base.length,
+        feed, adj, i3, i7, iB, yNormal: !feed[0].mark,
         yesterday: at(0), spark, at, first,
       };
     }
@@ -428,8 +477,8 @@ function buildModel(d) {
       m.headDay = headDay;
       if (row.cons) {
         const c0 = row.cons;
-        const ph = (a, b) => { let cs = 0, hs = 0; for (let i = a; i <= b; i++) { const x = c0.at(i); if (x === undefined) continue; cs += x; hs += headDay(addDays(c0.lastComplete, -i)); } return hs > 0 ? cs / hs : null; };
-        m.ph7 = ph(0, 6); m.ph3 = ph(0, 2); m.phBase = ph(3, 16);
+        const ph = (idx) => { let cs = 0, hs = 0; for (const i of idx) { const x = c0.adj(i); if (x === undefined) continue; cs += x; hs += headDay(addDays(c0.lastComplete, -i)); } return hs > 0 ? cs / hs : null; };
+        m.ph7 = ph(c0.i7); m.ph3 = ph(c0.i3); m.phBase = ph(c0.iB);
         let hs = 0, n = 0; for (let i = 0; i <= 6; i++) { if (c0.at(i) === undefined) continue; hs += headDay(addDays(c0.lastComplete, -i)); n++; }
         m.avgHead7 = n ? hs / n : null;
       }
@@ -443,12 +492,12 @@ function buildModel(d) {
 
     // ---- rate used for forecasting
     let rate = null, rateSrc = null;
-    if (row.cons && row.cons.rate3 != null) { rate = row.cons.rate3; rateSrc = 'scale 3-day avg'; }
+    if (row.cons && row.cons.rate3 != null) { rate = row.cons.rate3; rateSrc = 'scale avg, last 3 normal days'; }
     else if (row.millRate > 0) { rate = row.millRate; rateSrc = 'mill deliveries 28-day avg'; }
     row.rateRaw = rate;
     if (row.inv && row.inv.headNow != null) {
       const m = row.inv;
-      if (row.cons && row.cons.rate3 != null && m.ph3 != null) { rate = m.ph3 * m.headNow; rateSrc = '3-day per-head rate × ' + fmt(m.headNow) + ' head'; }
+      if (row.cons && row.cons.rate3 != null && m.ph3 != null) { rate = m.ph3 * m.headNow; rateSrc = 'per-head rate of last 3 normal days × ' + fmt(m.headNow) + ' head'; }
       else if (!(row.cons && row.cons.rate3 != null) && row.millRate > 0) {
         let hs = 0; for (let i = 1; i <= 28; i++) hs += m.headDay(addDays(todayKey, -i));
         const avg = hs / 28;
@@ -478,10 +527,11 @@ function buildModel(d) {
         yPct = (y / m.phBase - 1) * 100;
         yZ = c.baseSd > 0 && c.baseMean > 0 ? yPct / ((c.baseSd / c.baseMean) * 100) : 0;
       }
+      if (!c.yNormal) { yPct = 0; yZ = 0; }              // yesterday was a delivery day or scale error: nothing to judge
       row.dev = { pct, yPct, yZ, perHead: !!(m && m.ph3 != null) };
       if (m && m.headNow === 0) { /* empty barn: already marked 0 head */ }
-      else if (c.recent3 < 300) row.flags.push({ k: 'bad', t: 'No consumption', tip: 'Scale shows ~0 lb/day for 3 days but it normally uses ' + fmt(c.baseMean) + '. Empty barn or sensor problem.' });
-      else if (Math.abs(pct) >= S.devPct) row.flags.push({ k: Math.abs(pct) >= S.devPct * 1.75 ? 'bad' : 'warn', t: (pct > 0 ? 'Eating +' : 'Eating ') + Math.round(pct) + '%', tip: row.dev.perHead ? `Per pig, the last 3 days are ${Math.round(pct)}% vs the prior 14 days (head count taken into account).` : `Last 3 days ${fmt(c.recent3)} lb/day vs normal ${fmt(c.baseMean)} (prior 14 days).` });
+      else if (c.recent3 < 300) row.flags.push({ k: 'bad', t: 'No consumption', tip: 'Scale shows ~0 lb/day for its last 3 normal days but it normally uses ' + fmt(c.baseMean) + '. Empty barn or sensor problem.' });
+      else if (Math.abs(pct) >= S.devPct) row.flags.push({ k: Math.abs(pct) >= S.devPct * 1.75 ? 'bad' : 'warn', t: (pct > 0 ? 'Eating +' : 'Eating ') + Math.round(pct) + '%', tip: row.dev.perHead ? `Per pig, the last 3 normal days are ${Math.round(pct)}% vs the prior 14 days (head count taken into account).` : `Last 3 normal days ${fmt(c.recent3)} lb/day vs normal ${fmt(c.baseMean)} (prior 14 days).` });
       else if (Math.abs(row.dev.yPct) >= S.devPct * 1.5 && Math.abs(yZ) >= 2) row.flags.push({ k: 'warn', t: 'Yesterday ' + (row.dev.yPct > 0 ? '+' : '') + Math.round(row.dev.yPct) + '%', tip: row.dev.perHead ? `Yesterday per pig was ${Math.round(row.dev.yPct)}% vs normal.` : `Yesterday ${fmt(c.yesterday)} lb vs normal ${fmt(c.baseMean)}.` });
     }
 
@@ -504,7 +554,7 @@ function buildModel(d) {
     if (row.cons && cap) {
       const to = row.cons.lastComplete, from = addDays(to, -27);
       let consumed = 0, n = 0;
-      for (let i = 0; i < 28; i++) { const x = row.cons.at(i); if (x !== undefined) { consumed += x; n++; } }
+      for (let i = 0; i < 28; i++) { const x = row.cons.adj(i); if (x !== undefined) { consumed += x; n++; } }
       if (n >= 14) {
         const fromE = dayStart(from), toE = dayStart(addDays(to, 1));
         const delivered = cl.filter((c) => c.stop + row.lagH * HOUR >= fromE && c.stop + row.lagH * HOUR < toE).reduce((x, c) => x + c.lbs, 0);
@@ -588,7 +638,7 @@ function scaleOn(row, epoch) {
   const key = utcKey(epoch);
   const c = row.cons; if (!c || key > c.lastComplete) return row.rate || 0;
   const i = Math.round((Date.parse(c.lastComplete) - Date.parse(key)) / DAY);
-  const x = c.at(i); return x === undefined ? (row.rate || 0) : x;
+  const x = c.adj(i); return x === undefined ? (row.rate || 0) : x;
 }
 
 /* ------------------------------------------------ mixed feed: arrived or on the way */
@@ -998,12 +1048,12 @@ function rangeKeys() {
    ====================================================================================================== */
 
 /* ------------------------------------------------------------- status rules (BinTrac) */
-// Days of feed = level now / eating per day, where eating per day = feed per pig per day (last 3 days) x pigs now (doForms).
+// Days of feed = level now / eating per day, where eating per day = feed per pig per day (last 3 normal days) x pigs now (doForms).
 const ALERT_DAYS = 2;          // less than this: Alert (red)
 const ATTN_DAYS = 3;           // ALERT_DAYS to this: Attention (yellow); more: OK (green)
 const MAX_LB_PER_PIG = 15;     // a barn eating more than this per pig per day almost always means a wrong head count
 const ST = {
-  ok:      { label: 'OK',           col: 'var(--ok)',   tip: `More than ${ATTN_DAYS} days of feed (at today's head count and the last 3 days' feed per pig).` },
+  ok:      { label: 'OK',           col: 'var(--ok)',   tip: `More than ${ATTN_DAYS} days of feed (at today's head count and the last 3 normal days' feed per pig).` },
   attn:    { label: 'Attention',    col: 'var(--warn)', tip: `${ALERT_DAYS}–${ATTN_DAYS} days of feed.` },
   alert:   { label: 'Alert',        col: 'var(--bad)',  tip: `Less than ${ALERT_DAYS} days of feed.` },
   empty:   { label: 'Empty',        col: 'var(--bad)',  tip: 'No feed in the bins.' },
@@ -1197,7 +1247,7 @@ function pageDash() {
       <button class="chip${U.group === 'status' ? ' on' : ''}" data-group="status" title="Group by status">By status</button>
       <button class="chip" data-expand="1">Expand all</button><button class="chip" data-expand="0">Collapse</button></h2>
     ${summaryGrid()}</div>
-    <div class="note"><b>Eats/day</b> is feed per pig per day (average of the last 3 complete days of bin-scale consumption, divided by the pigs in the barn each day from doForms) × the pigs in the barn now. <b>Lb/pig/day</b> is that per-pig figure. <b>Trend</b> compares the last 3 days' feed per pig with the 14 days before. <b>Days left</b> = feed in the bins now ÷ eats/day. Bins share the barn's eating, so days left and status are worked out per barn; a single bin shows <b>Empty</b> when it has run dry. A level with ≈ is estimated from mill tickets (no sensor).</div>`;
+    <div class="note"><b>Eats/day</b> is feed per pig per day (average of the last 3 normal days of bin-scale consumption, divided by the pigs in the barn each day from doForms) × the pigs in the barn now. <b>Lb/pig/day</b> is that per-pig figure. <b>Trend</b> compares those 3 days' feed per pig with the normal days in the 14 days before. Delivery days and scale errors are left out, because the scale cannot measure eating while a bin is filling. <b>Days left</b> = feed in the bins now ÷ eats/day. Bins share the barn's eating, so days left and status are worked out per barn; a single bin shows <b>Empty</b> when it has run dry. A level with ≈ is estimated from mill tickets (no sensor).</div>`;
   return h;
 }
 
@@ -1302,7 +1352,7 @@ function pageBarn(loc) {
     <div><b>${b.days == null ? '—' : f1(b.days)}</b><span>days of feed left</span></div>
     <div><b>${b.rate == null ? '—' : fmt(b.rate)}</b><span>lb eaten per day (forecast)</span></div>
     <div><b>${b.head == null ? '—' : fmt(b.head)}</b><span>pigs now (doForms)${placed ? ` · ${fmt(placed)} placed` : ''}</span></div>
-    <div><b>${f2(b.ph)}</b><span>lb per pig per day (last 3 days)</span></div>
+    <div><b>${f2(b.ph)}</b><span>lb per pig per day (last 3 normal days)</span></div>
     <div><b>${m && m.phBase != null && b.st.k !== 'invalid' ? f2(m.phBase) : '—'}</b><span>lb per pig per day, normal (prior 14 days)</span></div>
     <div><b>${dof != null && dof >= 0 ? dof : '—'}</b><span>days on feed${m && m.rec.GroupID ? ` · group ${esc(m.rec.GroupID)}` : ''}</span></div>
   </div>`;
@@ -1324,27 +1374,8 @@ function pageBarn(loc) {
 }
 
 /* --------------------------------------------------------------------- history graph */
-// A bin only reports its weight. While it is being filled, what the pigs eat is hidden inside the rise, so a delivery day's
-// "eaten" total comes out low. Those days are skipped by the line and the averages, and get a small tick instead.
-//   mark 'fill'   feed was delivered (or a fill that ended within FILL_EDGE_H of the next feed day, which began on this one)
-//   mark 'scale'  the weight fell and came back without a mill ticket: a scale error, not eating and not a delivery
-const FILL_EDGE_H = 2, TICKET_H = 48, TICKET_TOL = 0.35;
-// all deliveries seen by the bin sensors, per feed day, each with the mill ticket pounds that fit it (if any)
-function fillsByDay(b) {
-  const E = eventsFor(b.loc, D), days = {};
-  if (!E) return { days, supported: () => true };
-  const f = b.r.btScale ? b.r.btScale.f : 1, g = routeGroupOf(b.loc);      // same pound correction the daily eating gets
-  const win = (g ? g.maxSitH : TICKET_H) * HOUR;                           // Schaap loads can sit on the trailer for days
-  const ev = E.ev.map((e) => ({ t: e.t, lbs: e.lbs * f, bin: e.bin, daily: !!e.daily, key: e.date || utcKey(e.t) })).sort((x, y) => x.t - y.t);
-  for (const e of ev) (days[e.key] = days[e.key] || { ev: [] }).ev.push(e);
-  // is there enough ticketed feed around this rise that the other rises do not already explain?
-  const supported = (e) => {
-    const near = (t) => t >= e.t - win && t <= e.t + HOUR;
-    const tick = b.r.clusters.filter((c) => near(c.stop)).reduce((x, c) => x + c.lbs, 0);
-    return tick - ev.filter((o) => o !== e && near(o.t)).reduce((x, o) => x + o.lbs, 0) >= 0.5 * e.lbs;
-  };
-  return { days, supported, win };
-}
+// delivery days and scale errors come from feedDays (above), so this graph and the dashboard always agree
+const TICKET_TOL = 0.35;
 function matchTickets(all, clusters, win) {
   const left = clusters.slice(), sum = (a) => a.reduce((x, c) => x + c.lbs, 0);
   const fit = (lbs, t0, t1) => {                                           // best one, two or three truck trips for this many pounds
@@ -1368,25 +1399,14 @@ function matchTickets(all, clusters, win) {
 function seriesOf(b, N, A) {
   const c = b.r.cons, m = b.r.inv;
   if (!c) return [];
-  const mill = {}, F = fillsByDay(b), all = [];
+  const mill = {}, all = [];
   for (const cl of b.r.clusters) { const k = ctKey(cl.stop); mill[k] = (mill[k] || 0) + cl.lbs; }
-  for (let i = N + 13; i >= 0; i--) {                                      // two extra weeks so the first averages and checks are complete
-    const key = addDays(c.lastComplete, -i), nk = addDays(key, 1), v = c.at(i), used = v === undefined ? null : v, head = m ? m.headDay(key) : null;
-    const fills = F.days[key] ? F.days[key].ev.slice() : [];
-    const edge = F.days[nk] && F.days[nk].ev.some((e) => !e.daily && e.t - Date.parse(nk + 'T00:00:00Z') < FILL_EDGE_H * HOUR);
-    all.push({ key, used, head, pp: used != null && head > 0 ? used / head : null, mill: mill[key] || 0, fills, error: null, mark: fills.length || edge ? 'fill' : '' });
+  for (let i = N + 13; i >= 0; i--) {                                      // two extra weeks so the first averages are complete
+    const x = c.feed[i], used = x.used === undefined ? null : x.used, head = m ? m.headDay(x.key) : null;
+    all.push({ ...x, used, head, pp: used != null && head > 0 ? used / head : null, mill: mill[x.key] || 0 });
   }
-  const med = (a) => { a = a.slice().sort((x, y) => x - y); return a.length ? a[Math.floor(a.length / 2)] : null; };
-  all.forEach((d, j) => {
-    if (!d.fills.length || !d.used) return;
-    const normal = med(all.slice(Math.max(0, j - 7), j + 8).filter((x) => !x.mark && x.used > 0).map((x) => x.used));
-    if (!(normal > 0) || d.used < 1.5 * normal) return;
-    const off = (e) => Math.abs(d.used - e.lbs - normal);
-    const hit = d.fills.filter((e) => off(e) < 0.3 * normal && !F.supported(e)).sort((x, y) => off(x) - off(y))[0];
-    if (hit) { d.error = hit; d.fills = d.fills.filter((e) => e !== hit); d.mark = 'scale'; }
-  });
   for (const d of all) { d.del = d.fills.reduce((x, e) => x + e.lbs, 0); d.ticket = null; }
-  matchTickets(all, b.r.clusters, F.win || TICKET_H * HOUR);
+  matchTickets(all, b.r.clusters, ticketWindow(b.loc));
   // average of the last A normal days (feed per pig = sum eaten / sum pig-days)
   if (A) all.forEach((d, j) => {
     const w = all.slice(Math.max(0, j - A - 6), j + 1).filter((x) => x.used != null && !x.mark).slice(-A);
