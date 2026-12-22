@@ -1315,8 +1315,8 @@ function pageBarn(loc) {
   if (r.cons) {
     const ser = seriesOf(b, 7, 3);
     h += `<div class="charts2" style="margin-top:12px">
-      <div class="card chart"><h3>Feed eaten, last 7 days <span class="muted small">lb per day</span></h3>${barChart(ser, 'used', { color: 'var(--s1)', del: true })}</div>
-      <div class="card chart"><h3>Feed per pig per day, last 7 days <span class="muted small">lb</span></h3>${lineChart(ser, 'pp', { color: 'var(--s2)', dec: 2 })}</div></div>`;
+      <div class="card chart"><h3>Feed eaten, last 7 days <span class="muted small">lb per day</span></h3>${barChart(ser, 'used', { color: 'var(--s1)' })}<h3 style="margin-top:10px">Feed delivered <span class="muted small">lb</span></h3>${fillChart(ser, 130)}</div>
+      <div class="card chart"><h3>Feed per pig per day, last 7 days <span class="muted small">lb</span></h3>${lineChart(ser, 'pp', { color: 'var(--s2)', dec: 2, marks: true })}</div></div>`;
   }
   h += `<div class="bar"><a class="chip" href="#/history/${esc(b.loc)}">History graph ›</a></div>`;
   if (r.camera) h += `<div class="note">This barn's levels come from an infrared camera (BarnTools): reliable for seeing a fill, but pounds can be off 10–20%.</div>`;
@@ -1324,27 +1324,81 @@ function pageBarn(loc) {
 }
 
 /* --------------------------------------------------------------------- history graph */
-function seriesOf(b, N, A) {
-  const r = b.r, c = r.cons, m = r.inv;
-  if (!c) return [];
-  const delBy = {};
-  for (const cl of r.clusters) { const k = ctKey(cl.stop); delBy[k] = (delBy[k] || 0) + cl.lbs; }
-  const out = [];
-  for (let i = N - 1; i >= 0; i--) {
-    const key = addDays(c.lastComplete, -i), v = c.at(i);
-    const used = v === undefined ? null : v;
-    const head = m ? m.headDay(key) : null;
-    out.push({ key, used, head, pp: used != null && head > 0 ? used / head : null, del: delBy[key] || 0 });
+// Deliveries and eating are kept apart. While a bin is being filled its weight is rising, so whatever the pigs eat in that
+// time cannot be measured and the day's "eaten" total reads low. That is a gap in the measurement, not pigs eating less.
+// Every day is therefore marked:
+//   ''       a normal day: used in the trend line and in every average
+//   'fill'   feed was delivered: shown hollow, left out of the trend line and averages
+//   'after'  low on the day after a delivery and back up on the next normal day (or too early to tell): shown amber, left out.
+//            If the next normal day is low too, it counts as a real drop and stays in.
+//   'scale'  the scale fell and came back by itself (counted as a big "meal" plus a "delivery" that never happened): also left out
+const AFTER_LOW = 0.85, AFTER_BACK = 0.90;   // 'after': below 85% of the last 3 normal days, then back to at least 90%
+const FILL_EDGE_H = 2;                  // a fill that ends this soon after the feed day starts probably began the day before
+const AVG_LOOKBACK = 7;                 // extra days an average may look back to replace days that were left out
+function fillsByDay(b) {
+  const E = eventsFor(b.loc, D), out = {};
+  if (!E) return out;
+  const f = b.r.btScale ? b.r.btScale.f : 1;               // same pound correction the daily eating gets
+  for (const e of E.ev) {
+    const key = e.date || utcKey(e.t);
+    (out[key] = out[key] || []).push({ t: e.t, lbs: e.lbs * f, bin: e.bin, daily: !!e.daily });
   }
-  // A-day rolling averages (feed eaten, and feed per pig = sum eaten / sum pig-days)
-  out.forEach((d, j) => {
-    const w = out.slice(Math.max(0, j - A + 1), j + 1).filter((x) => x.used != null);
-    d.usedAvg = w.length === Math.min(A, j + 1) && w.length ? mean(w.map((x) => x.used)) : null;
-    const hs = w.reduce((x, y) => x + (y.head > 0 ? y.head : 0), 0);
-    d.ppAvg = d.usedAvg != null && hs > 0 ? w.reduce((x, y) => x + y.used, 0) / hs : null;
-  });
   return out;
 }
+function seriesOf(b, N, A) {
+  const c = b.r.cons, m = b.r.inv;
+  if (!c) return [];
+  const mill = {};
+  for (const cl of b.r.clusters) { const k = ctKey(cl.stop); mill[k] = (mill[k] || 0) + cl.lbs; }
+  const fills = fillsByDay(b), all = [];
+  for (let i = N + 13; i >= 0; i--) {                      // two extra weeks so the first averages and checks are complete
+    const key = addDays(c.lastComplete, -i), v = c.at(i), used = v === undefined ? null : v, head = m ? m.headDay(key) : null;
+    const next = (fills[addDays(key, 1)] || []).filter((e) => !e.daily && e.t - Date.parse(addDays(key, 1) + 'T00:00:00Z') < FILL_EDGE_H * HOUR);
+    all.push({ key, used, head, pp: used != null && head > 0 ? used / head : null, mill: mill[key] || 0, fills: fills[key] || [], falseFills: [], mark: (fills[key] || next.length) ? 'fill' : '' , edge: !fills[key] && next.length > 0 });
+  }
+  // false deliveries: the day's eating is far above normal, and taking one "delivery" back out of it brings it right back to normal
+  const med = (a) => { a = a.slice().sort((x, y) => x - y); return a.length ? a[Math.floor(a.length / 2)] : null; };
+  all.forEach((d, j) => {
+    if (!d.fills.length || !d.used) return;
+    const normal = med(all.slice(Math.max(0, j - 7), j + 8).filter((x) => x.mark === '' && x.used > 0).map((x) => x.used));
+    if (!(normal > 0) || d.used < 1.5 * normal) return;
+    const hit = d.fills.filter((e) => Math.abs(d.used - e.lbs - normal) < 0.3 * normal).sort((x, y) => Math.abs(d.used - x.lbs - normal) - Math.abs(d.used - y.lbs - normal))[0];
+    if (hit) { d.falseFills = [hit]; d.fills = d.fills.filter((e) => e !== hit); d.mark = 'scale'; }
+  });
+  const perPig = (d) => d.pp != null ? d.pp : d.used;      // per pig, so that selling pigs does not look like a drop
+  all.forEach((d, j) => {
+    if (d.mark || d.used == null || !j || !all[j - 1].fills.length) return;
+    const before = all.slice(Math.max(0, j - 12), j).filter((x) => !x.mark && x.used != null).slice(-3);
+    if (before.length < 3) return;
+    const ref = mean(before.map(perPig));
+    if (!(ref > 0) || perPig(d) >= AFTER_LOW * ref) return;
+    const next = all.slice(j + 1, j + 4).find((x) => !x.mark && x.used != null);
+    if (next && perPig(next) < AFTER_BACK * ref) return;   // still low: a real drop
+    d.mark = 'after'; d.pending = !next; d.vs = perPig(d) / ref - 1;
+  });
+  for (const d of all) d.del = d.fills.reduce((x, e) => x + e.lbs, 0);
+  // average of the last A normal days (feed eaten, and feed per pig = sum eaten / sum pig-days)
+  all.forEach((d, j) => {
+    const w = all.slice(Math.max(0, j - A - AVG_LOOKBACK + 1), j + 1).filter((x) => x.used != null && !x.mark).slice(-A);
+    d.usedAvg = w.length === A ? mean(w.map((x) => x.used)) : null;
+    const hw = w.filter((x) => x.head > 0), hs = hw.reduce((x, y) => x + y.head, 0);
+    d.ppAvg = w.length === A && hs > 0 ? hw.reduce((x, y) => x + y.used, 0) / hs : null;
+  });
+  return all.slice(-N);
+}
+const markTxt = (d) => d.mark === 'fill' ? (d.edge ? 'delivery just after this feed day ended' : 'delivery day') + ': total is incomplete, do not read as eating less'
+  : d.mark === 'after' ? `${Math.round(-d.vs * 100)}% low the day after a delivery, ${d.pending ? 'too early to tell: watch the next normal day' : 'back to normal afterwards'}`
+  : d.mark === 'scale' ? `scale error: weight dropped and came back (${fmt(d.falseFills[0].lbs)} lb), not a real delivery` : '';
+const fillTxt = (d) => d.fills.map((e) => `${fmt(e.lbs)} lb${e.bin ? ' in ' + e.bin : ''}${e.daily ? '' : ' at ' + fmtTime(e.t)}`).join('; ');
+const dayTip = (d, txt) => esc(`${fmtDay(d.key)}: ${txt}${d.mark ? ' (' + markTxt(d) + ')' : ''}`);
+// faint band + mark behind each day that is not a normal day
+function markBands(days, A, mt) {
+  let g = '';
+  days.forEach((d, i) => { if (d.mark) g += `<rect x="${(A.X(i) - A.band / 2).toFixed(1)}" y="${mt}" width="${A.band.toFixed(1)}" height="${(A.y0 - mt).toFixed(1)}" fill="${markCol(d)}" opacity=".13"/>`; });
+  return g;
+}
+const markCol = (d) => d.mark === 'after' ? 'var(--warn)' : 'var(--muted)';
+const LEG_MARK = '<span><i class="sw" style="border:1.5px dashed var(--warn)"></i>Low day after delivery: not counted unless it lasts</span><span><i class="sw" style="border:1.5px dashed var(--muted)"></i>Delivery day or scale error: incomplete, not counted</span>';
 function niceMax(v) {
   if (!(v > 0)) return { max: 1, step: 0.25 };
   const raw = v / 4, mag = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / mag;
@@ -1362,35 +1416,48 @@ function axes(W, H, ml, mr, mt, mb, days, sc, dec) {
 }
 function barChart(days, key, o) {
   const W = 640, H = o.H || 220, ml = 44, mr = 10, mt = 10, mb = 22;
-  const vals = days.map((d) => d[key] || 0).concat(o.del ? days.map((d) => d.del) : [], o.avg ? days.map((d) => d[o.avg] || 0) : []);
-  const sc = niceMax(Math.max(...vals, 1) * 1.05), A = axes(W, H, ml, mr, mt, mb, days, sc, false);
-  let g = A.g;
-  const bw = Math.max(2, Math.min(34, A.band * (o.del ? 0.38 : 0.62)));
+  const top = Math.max(1, ...days.filter((d) => !d.mark).map((d) => d[key] || 0), ...days.filter((d) => d.mark && d.mark !== 'scale').map((d) => d[key] || 0), ...(o.avg ? days.map((d) => d[o.avg] || 0) : []));
+  const sc = niceMax(top * 1.05), A = axes(W, H, ml, mr, mt, mb, days, sc, false);
+  let g = markBands(days, A, mt) + A.g;
+  const bw = Math.max(2, Math.min(34, A.band * 0.62));
   days.forEach((d, i) => {
-    const x = o.del ? A.X(i) - bw - 1 : A.X(i) - bw / 2;
-    if (d[key] > 0) g += `<rect x="${x.toFixed(1)}" y="${A.Y(d[key]).toFixed(1)}" width="${bw.toFixed(1)}" height="${(A.y0 - A.Y(d[key])).toFixed(1)}" rx="2" fill="${o.color}"><title>${esc(fmtDay(d.key))}: ${fmt(d[key])} lb eaten${d.head > 0 ? ` (${fmt(d.head)} pigs)` : ''}</title></rect>`;
-    if (o.del && d.del > 0) g += `<rect x="${(A.X(i) + 1).toFixed(1)}" y="${A.Y(d.del).toFixed(1)}" width="${bw.toFixed(1)}" height="${(A.y0 - A.Y(d.del)).toFixed(1)}" rx="2" fill="var(--muted)" opacity=".45"><title>${esc(fmtDay(d.key))}: ${fmt(d.del)} lb mixed at the mill</title></rect>`;
+    if (!(d[key] > 0)) return;
+    const v = Math.min(d[key], sc.max), x = A.X(i) - bw / 2;       // a scale error can be several times normal: cut it off at the top
+    g += `<rect x="${x.toFixed(1)}" y="${A.Y(v).toFixed(1)}" width="${bw.toFixed(1)}" height="${(A.y0 - A.Y(v)).toFixed(1)}" rx="2" ${d.mark ? 'fill="var(--surface)" fill-opacity=".6" stroke="' + markCol(d) + '" stroke-width="1.5" stroke-dasharray="3 2"' : `fill="${o.color}"`}><title>${dayTip(d, `${fmt(d[key])} lb measured${d.head > 0 ? `, ${fmt(d.head)} pigs` : ''}`)}</title></rect>`;
+    if (d.mark === 'scale') g += `<text x="${A.X(i).toFixed(1)}" y="${(A.Y(v) + 14).toFixed(1)}" text-anchor="middle" class="lab">!</text>`;
   });
   if (o.avg) g += polyline(days, o.avg, A, 'var(--ink)', true);
-  const legend = `<div class="legend"><span><i class="sw" style="background:${o.color}"></i>Eaten (bin scales)</span>${o.del ? '<span><i class="sw" style="background:var(--muted);opacity:.45"></i>Mixed at the mill (tickets)</span>' : ''}${o.avg ? `<span><i class="sw ln" style="background:var(--ink)"></i>${esc(o.avgLabel)}</span>` : ''}</div>`;
+  const legend = `<div class="legend"><span><i class="sw" style="background:${o.color}"></i>Eaten, normal day</span>${LEG_MARK}${o.avg ? `<span><i class="sw ln" style="background:var(--ink)"></i>${esc(o.avgLabel)}</span>` : ''}</div>`;
   return legend + `<svg viewBox="0 0 ${W} ${H}" role="img">${g}</svg>`;
 }
-function polyline(days, key, A, color, dashed) {
+// deliveries on their own chart and scale, lined up day for day with the eating chart above it
+function fillChart(days, H) {
+  const W = 640, ml = 44, mr = 10, mt = 10, mb = 22;
+  const sc = niceMax(Math.max(1, ...days.map((d) => d.del)) * 1.05), A = axes(W, H, ml, mr, mt, mb, days, sc, false);
+  let g = markBands(days, A, mt) + A.g;
+  const bw = Math.max(2, Math.min(34, A.band * 0.62));
+  days.forEach((d, i) => {
+    if (d.del > 0) g += `<rect x="${(A.X(i) - bw / 2).toFixed(1)}" y="${A.Y(d.del).toFixed(1)}" width="${bw.toFixed(1)}" height="${(A.y0 - A.Y(d.del)).toFixed(1)}" rx="2" fill="var(--accent)"><title>${esc(`${fmtDay(d.key)}: ${fmt(d.del)} lb delivered (${fillTxt(d)})`)}</title></rect>`;
+  });
+  return `<svg viewBox="0 0 ${W} ${H}" role="img">${g}</svg>`;
+}
+function polyline(days, key, A, color, dashed, skip) {   // skip: pass over delivery days instead of dipping down to them
   let seg = [], out = '';
   const flush = () => { if (seg.length > 1) out += `<polyline points="${seg.join(' ')}" fill="none" stroke="${color}" stroke-width="2" ${dashed ? 'stroke-dasharray="5 4"' : ''} stroke-linejoin="round"/>`; else if (seg.length === 1) { const [x, y] = seg[0].split(','); out += `<circle cx="${x}" cy="${y}" r="2.5" fill="${color}"/>`; } seg = []; };
-  days.forEach((d, i) => { if (d[key] == null) flush(); else seg.push(`${A.X(i).toFixed(1)},${A.Y(d[key]).toFixed(1)}`); });
+  days.forEach((d, i) => { if (skip && d.mark) return; if (d[key] == null) flush(); else seg.push(`${A.X(i).toFixed(1)},${A.Y(d[key]).toFixed(1)}`); });
   flush();
   return out;
 }
 function lineChart(days, key, o) {
   const W = 640, H = o.H || 220, ml = 44, mr = 10, mt = 10, mb = 22;
-  const vals = days.map((d) => d[key]).concat(o.avg ? days.map((d) => d[o.avg]) : []).filter((v) => v != null && isFinite(v));
+  const vals = days.filter((d) => !(o.marks && d.mark === 'scale')).map((d) => d[key]).concat(o.avg ? days.map((d) => d[o.avg]) : []).filter((v) => v != null && isFinite(v));
   const sc = niceMax(Math.max(...vals, o.dec ? 0.5 : 1) * 1.12), A = axes(W, H, ml, mr, mt, mb, days, sc, !!o.dec);
-  let g = A.g + polyline(days, key, A, o.color, false);
-  days.forEach((d, i) => { if (d[key] != null) g += `<circle cx="${A.X(i).toFixed(1)}" cy="${A.Y(d[key]).toFixed(1)}" r="${days.length > 40 ? 1.5 : 3}" fill="${o.color}"><title>${esc(fmtDay(d.key))}: ${o.dec ? d[key].toFixed(o.dec) : fmt(d[key])}${o.unit || ''}</title></circle>`; });
+  let g = (o.marks ? markBands(days, A, mt) : '') + A.g + polyline(days, key, A, o.color, false, o.marks);
+  days.forEach((d, i) => { if (d[key] == null) return; const mk = o.marks && d.mark, val = (o.dec ? d[key].toFixed(o.dec) : fmt(d[key])) + (o.unit || '');
+    g += `<circle cx="${A.X(i).toFixed(1)}" cy="${A.Y(Math.min(d[key], sc.max)).toFixed(1)}" r="${days.length > 40 ? (mk ? 2 : 1.5) : 3}" ${mk ? 'fill="var(--surface)" stroke="' + markCol(d) + '" stroke-width="1.5"' : `fill="${o.color}"`}><title>${mk ? dayTip(d, val) : esc(fmtDay(d.key) + ': ' + val)}</title></circle>`; });
   if (o.avg) g += polyline(days, o.avg, A, 'var(--ink)', true);
-  if (days.length <= 10) days.forEach((d, i) => { if (d[key] != null) g += `<text x="${A.X(i).toFixed(1)}" y="${(A.Y(d[key]) - 8).toFixed(1)}" text-anchor="middle" class="lab">${o.dec ? d[key].toFixed(o.dec) : fmt(d[key])}</text>`; });
-  const legend = o.avg ? `<div class="legend"><span><i class="sw ln" style="background:${o.color}"></i>${esc(o.label || 'Daily')}</span><span><i class="sw ln" style="background:var(--ink)"></i>${esc(o.avgLabel)}</span></div>` : '';
+  if (days.length <= 10) days.forEach((d, i) => { if (d[key] != null && !(o.marks && d.mark)) g += `<text x="${A.X(i).toFixed(1)}" y="${(A.Y(d[key]) - 8).toFixed(1)}" text-anchor="middle" class="lab">${o.dec ? d[key].toFixed(o.dec) : fmt(d[key])}</text>`; });
+  const legend = o.avg ? `<div class="legend"><span><i class="sw ln" style="background:${o.color}"></i>${esc(o.label || 'Daily')}</span>${o.marks ? LEG_MARK : ''}<span><i class="sw ln" style="background:var(--ink)"></i>${esc(o.avgLabel)}</span></div>` : '';
   return legend + `<svg viewBox="0 0 ${W} ${H}" role="img">${g}</svg>`;
 }
 const HIST_DAYS = [15, 30, 45, 60, 75, 90, 105, 120];
@@ -1401,18 +1468,19 @@ function pageHistory() {
   if (!opts.some((b) => b.loc === U.histLoc)) U.histLoc = opts[0].loc;
   const b = opts.find((x) => x.loc === U.histLoc), N = U.histDays, A = U.histAvg;
   const ser = seriesOf(b, N, A);
-  const has = ser.filter((d) => d.used != null);
+  const has = ser.filter((d) => d.used != null && !d.mark), nFill = ser.filter((d) => d.mark === 'fill').length, nScale = ser.filter((d) => d.mark === 'scale').length, nAfter = ser.filter((d) => d.mark === 'after').length;
   const tot = has.reduce((x, d) => x + d.used, 0), pd = has.reduce((x, d) => x + (d.head > 0 ? d.head : 0), 0);
   let h = `<div class="bar">
     <label class="f">Barn <select id="hLoc">${opts.map((x) => `<option value="${esc(x.loc)}"${x.loc === b.loc ? ' selected' : ''}>${esc(x.site + ' / ' + x.name)}</option>`).join('')}</select></label>
     <label class="f"><select id="hDays">${HIST_DAYS.map((n) => `<option value="${n}"${n === N ? ' selected' : ''}>Days to graph: ${n}</option>`).join('')}</select></label>
     <label class="f"><select id="hAvg">${[2, 3, 4, 5, 6, 7].map((n) => `<option value="${n}"${n === A ? ' selected' : ''}>${n} day average usage</option>`).join('')}</select></label></div>`;
-  h += `<div class="kv"><div><b>${fmt(has.length ? tot / has.length : null)}</b><span>lb eaten per day, average</span></div><div><b>${pd > 0 ? f2(tot / pd) : '—'}</b><span>lb per pig per day, average</span></div><div><b>${fmt(b.head)}</b><span>pigs now</span></div><div><b>${fmt(ser.reduce((x, d) => x + d.del, 0))}</b><span>lb mixed at the mill, ${N} days</span></div></div>`;
-  h += `<div class="card chart"><h3>${esc(b.site + ' : ' + b.name)} — feed eaten per day <span class="muted small">lb</span></h3>${barChart(ser, 'used', { color: 'var(--s1)', del: true, avg: 'usedAvg', avgLabel: A + '-day average eaten', H: 260 })}</div>`;
-  h += `<div class="card chart"><h3>Feed per pig per day <span class="muted small">lb per head</span></h3>${lineChart(ser, 'pp', { color: 'var(--s2)', dec: 2, unit: ' lb/pig', avg: 'ppAvg', label: 'Daily', avgLabel: A + '-day average', H: 240 })}</div>`;
+  h += `<div class="kv"><div><b>${fmt(has.length ? tot / has.length : null)}</b><span>lb eaten per day, normal days</span></div><div><b>${pd > 0 ? f2(tot / pd) : '—'}</b><span>lb per pig per day, normal days</span></div><div><b>${fmt(b.head)}</b><span>pigs now</span></div><div><b>${fmt(ser.reduce((x, d) => x + d.del, 0))}</b><span>lb delivered (bin sensors), ${N} days</span></div><div><b>${nFill + nAfter + nScale}</b><span>days left out: ${nFill} delivery${nAfter ? `, ${nAfter} low day after` : ''}${nScale ? `, ${nScale} scale error` : ''}</span></div></div>`;
+  h += `<div class="card chart"><h3>${esc(b.site + ' : ' + b.name)} — feed eaten per day <span class="muted small">lb</span></h3>${barChart(ser, 'used', { color: 'var(--s1)', avg: 'usedAvg', avgLabel: 'Average of last ' + A + ' normal days', H: 260 })}</div>`;
+  h += `<div class="card chart"><h3>Feed delivered <span class="muted small">lb added to the bins, from the bin sensors</span></h3>${fillChart(ser, 150)}</div>`;
+  h += `<div class="card chart"><h3>Feed per pig per day <span class="muted small">lb per head</span></h3>${lineChart(ser, 'pp', { color: 'var(--s2)', dec: 2, unit: ' lb/pig', avg: 'ppAvg', label: 'Normal days', avgLabel: 'Average of last ' + A + ' normal days', marks: true, H: 240 })}</div>`;
   h += `<div class="card chart"><h3>Pigs in the barn <span class="muted small">doForms head count</span></h3>${lineChart(ser, 'head', { color: 'var(--accent)', unit: ' pigs', H: 180 })}</div>`;
-  h += `<details><summary>View as table</summary><div class="tw"><table><thead><tr><th>Day</th><th class="n">Eaten (lb)</th><th class="n">${A}-day avg</th><th class="n">Pigs</th><th class="n">Lb/pig</th><th class="n">${A}-day avg lb/pig</th><th class="n">Mixed at mill</th></tr></thead><tbody>${ser.slice().reverse().map((d) => `<tr><td>${esc(fmtDay(d.key))}</td><td class="n">${fmt(d.used)}</td><td class="n">${fmt(d.usedAvg)}</td><td class="n">${fmt(d.head)}</td><td class="n">${f2(d.pp)}</td><td class="n">${f2(d.ppAvg)}</td><td class="n">${d.del ? fmt(d.del) : '—'}</td></tr>`).join('')}</tbody></table></div></details>`;
-  h += `<div class="note">Days are vendor days (7 pm–7 pm Central), ending with the last complete day. <b>Feed per pig</b> divides each day's feed by the pigs in the barn that day, from the doForms history, so sales and deaths are taken into account. The average lines cover the chosen number of days. Bin-level history is not shown because the data routes only give the latest level.</div>`;
+  h += `<details><summary>View as table</summary><div class="tw"><table><thead><tr><th>Day</th><th class="n">Eaten (lb)</th><th class="n">${A}-day avg</th><th class="n">Pigs</th><th class="n">Lb/pig</th><th class="n">${A}-day avg lb/pig</th><th class="n">Delivered</th><th class="n">Mixed at mill</th><th>Day type</th></tr></thead><tbody>${ser.slice().reverse().map((d) => `<tr><td>${esc(fmtDay(d.key))}</td><td class="n">${fmt(d.used)}</td><td class="n">${fmt(d.usedAvg)}</td><td class="n">${fmt(d.head)}</td><td class="n">${f2(d.pp)}</td><td class="n">${f2(d.ppAvg)}</td><td class="n">${d.del ? fmt(d.del) : '—'}</td><td class="n">${d.mill ? fmt(d.mill) : '—'}</td><td class="small">${d.mark === 'fill' ? 'Delivery (not counted)' : d.mark === 'after' ? (d.pending ? 'Low day after delivery (watch)' : 'Low day after delivery, recovered (not counted)') : d.mark === 'scale' ? 'Scale error (not counted)' : 'Normal'}</td></tr>`).join('')}</tbody></table></div></details>`;
+  h += `<div class="note">Feed days run 6 pm–6 pm Central (7 pm–7 pm in summer), ending with the last complete day. <b>Deliveries are kept apart from eating.</b> While a bin is being filled, the feed pigs eat cannot be measured, so that day's total is incomplete. Those days are shaded and hollow, and the line, averages and totals at the top skip them. A day after a delivery that is more than 15% low is amber: it is left out if the next normal day recovers, and counted as a real drop if that day is low too. A drop on a <b>normal</b> day is always shown. A day marked <b>!</b> is a scale error: the weight fell and came back without a delivery. <b>Feed per pig</b> divides each day's feed by the pigs in the barn that day, from the doForms history, so sales and deaths are taken into account. The average lines cover the last chosen number of normal days. Bin-level history is not shown because the data routes only give the latest level.</div>`;
   return h;
 }
 
